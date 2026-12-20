@@ -59,7 +59,7 @@ const emptyState = (big, title, text, cta) => '<div class="empty"><div class="bi
 
 function reactionBar(p) {
   return '<div class="reactions">' + boot.reactions.map((t) =>
-    '<button class="react' + (p.myReaction === t ? ' mine' : '') + '" data-act="react" data-id="' + esc(p.publicId) + '" data-type="' + esc(t) + '" aria-label="React ' + esc(t) + '">' +
+    '<button class="react' + (t === 'Love' ? ' react-love' : '') + (p.myReaction === t ? ' mine' : '') + '" data-act="react" data-id="' + esc(p.publicId) + '" data-type="' + esc(t) + '" aria-label="React ' + esc(t) + '">' +
     REACTION_ICONS[t] + ' ' + esc(t) + (p.reactions[t] ? ' · ' + p.reactions[t] : '') + '</button>').join('') + '</div>';
 }
 function postCard(p, rank) {
@@ -118,10 +118,10 @@ async function viewHome(params) {
   feedState.offset = 0;
   $app.innerHTML =
     '<section class="hero">' +
-    '<div class="hero-eyebrow"><span class="issue">SECRET — Anonymous Confessions</span><span>Guest-only · No signup</span></div>' +
+    '<div class="hero-eyebrow"><span class="issue">SECRET — after dark · anonymous confessions</span><span>Guest-only · No signup</span></div>' +
     '<div class="hero-inner"><h1>Some feelings are too deep to say <em>out loud.</em></h1>' +
-    '<p class="sub">Your thoughts. Your secrets. Your story. Share what you never dared to say — ' +
-    'anonymously, under a random alias, with no account and no real name.</p>' +
+    '<p class="sub">Your thoughts. Your secrets. Your story. Say it here, in the dark, ' +
+    'where no one knows your name — anonymously, under a random alias, with no account.</p>' +
     '<p class="tag">Your Secret. Your Identity. Your Freedom.</p>' +
     '<div class="hero-cta"><a class="btn btn-primary" href="#/create">Enter the Secret World</a>' +
     '<a class="btn" href="#/trending">Explore Confessions</a></div>' +
@@ -142,7 +142,7 @@ async function loadFeed(seq, append) {
     if (seq !== renderSeq) return;
     feedState.total = data.total;
     const html = data.posts.length ? '<div class="grid">' + data.posts.map((p) => postCard(p)).join('') + '</div>'
-      : emptyState('§', 'No secrets here yet', 'This space is honestly empty — be the first to confess anonymously.',
+      : emptyState('♡', 'No secrets here yet', 'This space is honestly empty — be the first to confess anonymously.',
           '<p><a class="btn btn-primary" href="#/create">Share the first secret</a></p>');
     const more = feedState.offset + data.posts.length < data.total
       ? '<p style="text-align:center;margin-top:20px"><button class="btn" data-act="load-more">Load more</button></p>' : '';
@@ -306,7 +306,7 @@ function compressImage(file) {
 
 function commentHtml(c, postId) {
   const reacts = boot.reactions.map((t) =>
-    '<button class="react' + (c.myReaction === t ? ' mine' : '') + '" data-act="react-comment" data-id="' + esc(c.id) + '" data-type="' + esc(t) + '">' +
+    '<button class="react' + (t === 'Love' ? ' react-love' : '') + (c.myReaction === t ? ' mine' : '') + '" data-act="react-comment" data-id="' + esc(c.id) + '" data-type="' + esc(t) + '">' +
     REACTION_ICONS[t] + (c.reactions[t] ? ' ' + c.reactions[t] : '') + '</button>').join('');
   return '<div class="comment"><span class="avatar">' + esc((c.alias || 'A').charAt(0)) + '</span><div class="comment-main">' +
     '<div class="meta"><b>' + esc(c.alias) + '</b><span>· ' + timeAgo(c.createdAt) + '</span></div>' +
