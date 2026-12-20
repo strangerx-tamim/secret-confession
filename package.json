@@ -1,0 +1,1 @@
+{"dependencies":{"pg":"^8.13.1"},"description":"SECRET — anonymous confession platform (guest-only), Vercel + Postgres","engines":{"node":">=18"},"name":"secret-vercel","private":true,"scripts":{"dev":"node server.js","start":"node server.js","test":"node test/smoke.mjs"},"version":"1.0.0"}
