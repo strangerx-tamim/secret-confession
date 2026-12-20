@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SECRET — Your Secret. Your Identity. Your Freedom.</title>
+<meta name="description" content="SECRET is an anonymous confession platform. No signup. Post confessions, react, comment and vote as a guest — your identity stays yours.">
+<meta name="theme-color" content="#0b0614">
+<meta property="og:title" content="SECRET — Anonymous Confessions">
+<meta property="og:description" content="Your Secret. Your Identity. Your Freedom. No signup, just confess.">
+<meta property="og:type" content="website">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/styles.css?v=20261221a">
+</head>
+<body>
+<div class="bg-orbs" aria-hidden="true"><span></span><span></span><span></span></div>
+<header class="topbar">
+  <a class="brand" href="#/" aria-label="SECRET home"><span class="brand-mark">S</span><span class="brand-name">SECRET</span></a>
+  <nav class="topnav" aria-label="Main">
+    <a href="#/" data-nav="home">Home</a>
+    <a href="#/crush" data-nav="crush">Crush Zone</a>
+    <a href="#/polls" data-nav="polls">Polls</a>
+    <a href="#/trending" data-nav="trending">Trending</a>
+    <a href="#/search" data-nav="search">Search</a>
+    <a href="#/ai" data-nav="ai">AI Assistant</a>
+  </nav>
+  <div class="top-actions">
+    <a class="icon-btn" href="#/notifications" aria-label="Notifications" id="notifBtn">🔔<span class="badge" id="notifBadge" hidden></span></a>
+    <a class="btn btn-ghost btn-sm" href="#/profile">Profile</a>
+    <a class="btn btn-primary btn-sm" href="#/create">+ Confess</a>
+  </div>
+</header>
+<main id="app" class="app" tabindex="-1"></main>
+<footer class="footer">
+  <p class="tagline">Your Secret. Your Identity. Your Freedom.</p>
+  <nav aria-label="Footer">
+    <a href="#/about">About</a><a href="#/privacy">Privacy</a><a href="#/terms">Terms</a>
+    <a href="#/guidelines">Community Guidelines</a><a href="#/settings">Settings</a><a href="#/admin">Admin</a>
+  </nav>
+  <p class="muted small">Guest-only. No signup, no real names, no fake confessions. 18+ recommended.</p>
+</footer>
+<nav class="bottomnav" aria-label="Mobile">
+  <a href="#/" data-nav="home"><span>⌂</span>Home</a>
+  <a href="#/crush" data-nav="crush"><span>♡</span>Crush</a>
+  <a href="#/create" class="bottom-create" aria-label="Create confession"><span>+</span></a>
+  <a href="#/polls" data-nav="polls"><span>▦</span>Polls</a>
+  <a href="#/profile" data-nav="profile"><span>◉</span>Profile</a>
+</nav>
+<div id="toastWrap" class="toast-wrap" aria-live="polite"></div>
+<div id="modalWrap"></div>
+<script src="/app.js?v=20261221a" defer></script>
+</body>
+</html>
