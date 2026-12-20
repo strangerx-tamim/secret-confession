@@ -64,16 +64,16 @@ function reactionBar(p) {
 }
 function postCard(p, rank) {
   const status = p.status && p.status !== 'published'
-    ? '<span class="pill">' + (p.status === 'pending' ? '⏳ Pending review' : esc(p.status)) + '</span>' : '';
+    ? '<span class="pill">' + (p.status === 'pending' ? 'Pending review' : esc(p.status)) + '</span>' : '';
   return '<article class="card">' +
     '<div class="meta"><span class="avatar">' + esc((p.alias || 'A').charAt(0)) + '</span><b>' + esc(p.alias) + '</b>' +
-    '<span>· ' + timeAgo(p.createdAt) + '</span><span class="pill">' + esc(p.category) + '</span>' +
+    '<span>· ' + timeAgo(p.createdAt) + '</span><span class="pill pill-cat">' + esc(p.category) + '</span>' +
     (p.mood ? '<span class="pill">' + esc(p.mood) + '</span>' : '') + status +
     (rank ? '<span class="pill">#' + rank + ' trending</span>' : '') + '</div>' +
     '<h3><a href="#/post/' + esc(p.publicId) + '">' + esc(p.title) + '</a></h3>' +
     '<p class="body-text">' + esc(p.body.length > 320 ? p.body.slice(0, 320) + '…' : p.body) + '</p>' +
     (p.image ? '<img class="post-img" alt="Confession image" loading="lazy" src="' + esc(p.image) + '">' : '') +
-    (p.flagReason ? '<p class="small" style="color:#fda4af">' + esc(p.flagReason) + '</p>' : '') +
+    (p.flagReason ? '<p class="small" style="color:#D58C9F">' + esc(p.flagReason) + '</p>' : '') +
     (p.tags && p.tags.length ? '<div class="tags">' + p.tags.map((t) => '<a class="tagchip" href="#/search?q=' + encodeURIComponent(t) + '">#' + esc(t) + '</a>').join('') + '</div>' : '') +
     reactionBar(p) +
     '<div class="card-actions">' +
@@ -94,7 +94,7 @@ function pollCard(poll) {
       '<span><span>' + esc(o.text) + (poll.myVote === o.id ? ' ✓' : '') + '</span><span>' + (show ? pct + '% · ' + o.votes : '') + '</span></span></button>';
   }).join('');
   return '<article class="card"><div class="meta"><span class="avatar">' + esc((poll.alias || 'A').charAt(0)) + '</span><b>' + esc(poll.alias) + '</b>' +
-    '<span>· ' + timeAgo(poll.createdAt) + '</span><span class="pill">' + (poll.category === 'love' ? '💘 Love poll' : '🗳 Poll') + '</span>' +
+    '<span>· ' + timeAgo(poll.createdAt) + '</span><span class="pill">' + (poll.category === 'love' ? 'Love poll' : 'Poll') + '</span>' +
     '<span class="pill">' + (poll.expired ? 'Ended' : 'Ends ' + timeAgo(poll.expiresAt).replace(' ago', '') + ' left') + '</span></div>' +
     '<h3>' + esc(poll.question) + '</h3>' + opts +
     '<div class="card-actions"><span class="muted small">' + poll.totalVotes + ' votes · anonymous</span>' +
@@ -108,7 +108,7 @@ function feedControls(activeCat, filter) {
     '<div class="toolbar"><label for="filterSel" style="margin:0">Sort</label><select id="filterSel">' +
     [['latest', 'Latest'], ['trending', 'Trending'], ['discussed', 'Most Discussed'], ['loved', 'Most Loved']]
       .map(([v, l]) => '<option value="' + v + '"' + (filter === v ? ' selected' : '') + '>' + l + '</option>').join('') +
-    '</select><span class="spacer"></span><a class="btn btn-primary btn-sm" href="#/create">+ New confession</a></div>';
+    '</select><span class="spacer"></span><a class="btn btn-primary btn-sm" href="#/create">New confession</a></div>';
 }
 
 let feedState = { category: 'All', filter: 'latest', offset: 0, total: 0 };
@@ -117,13 +117,18 @@ async function viewHome(params) {
   if (params.get('cat')) feedState.category = params.get('cat');
   feedState.offset = 0;
   $app.innerHTML =
-    '<section class="hero"><span class="pill">🤫 Guest-only · No signup</span><h1>SECRET</h1>' +
+    '<section class="hero">' +
+    '<div class="hero-eyebrow"><span class="issue">SECRET — Anonymous Confessions</span><span>Guest-only · No signup</span></div>' +
+    '<div class="hero-inner"><h1>Some feelings are too deep to say <em>out loud.</em></h1>' +
+    '<p class="sub">Your thoughts. Your secrets. Your story. Share what you never dared to say — ' +
+    'anonymously, under a random alias, with no account and no real name.</p>' +
     '<p class="tag">Your Secret. Your Identity. Your Freedom.</p>' +
-    '<p class="sub">Confess anonymously, react, comment and vote — no account, no real name. ' +
-    'A random alias guards every post, so your identity stays yours.</p>' +
-    '<div class="hero-cta"><a class="btn btn-primary" href="#/create">Share a secret</a>' +
-    '<a class="btn" href="#/crush">💘 Crush Zone</a><a class="btn" href="#/polls">🗳 Secret Polls</a></div></section>' +
-    (boot.announcement ? '<div class="announce">📣 ' + esc(boot.announcement) + '</div>' : '') +
+    '<div class="hero-cta"><a class="btn btn-primary" href="#/create">Enter the Secret World</a>' +
+    '<a class="btn" href="#/trending">Explore Confessions</a></div>' +
+    '<div class="hero-links"><a href="#/crush">Crush Zone</a><a href="#/polls">Secret Polls</a><a href="#/ai">AI Assistant</a></div></div>' +
+    '<div class="hero-meta"><span><b>Anonymous</b> by design</span><span><b>No</b> real names</span><span><b>Real</b> engagement only</span></div></section>' +
+    (boot.announcement ? '<div class="announce">' + esc(boot.announcement) + '</div>' : '') +
+    '<div class="feed-head"><h2>The Feed</h2><span class="feed-note">Confessions, anonymously</span></div>' +
     '<div id="feedControls">' + feedControls(feedState.category, feedState.filter) + '</div><div id="feed">' + skeleton() + '</div>';
   await loadFeed(seq, false);
 }
@@ -137,20 +142,20 @@ async function loadFeed(seq, append) {
     if (seq !== renderSeq) return;
     feedState.total = data.total;
     const html = data.posts.length ? '<div class="grid">' + data.posts.map((p) => postCard(p)).join('') + '</div>'
-      : emptyState('🤫', 'No secrets here yet', 'This space is honestly empty — be the first to confess anonymously.',
+      : emptyState('§', 'No secrets here yet', 'This space is honestly empty — be the first to confess anonymously.',
           '<p><a class="btn btn-primary" href="#/create">Share the first secret</a></p>');
     const more = feedState.offset + data.posts.length < data.total
       ? '<p style="text-align:center;margin-top:20px"><button class="btn" data-act="load-more">Load more</button></p>' : '';
     if (append) { el.querySelector('.grid').insertAdjacentHTML('beforeend', data.posts.map((p) => postCard(p)).join('')); const b = el.querySelector('[data-act=load-more]'); if (b) b.parentElement.outerHTML = more; }
     else el.innerHTML = html + more;
-  } catch (e) { if (seq === renderSeq) el.innerHTML = emptyState('⚠️', 'Could not load the feed', e.message, '<p><button class="btn" onclick="location.reload()">Retry</button></p>'); }
+  } catch (e) { if (seq === renderSeq) el.innerHTML = emptyState('!', 'Could not load the feed', e.message, '<p><button class="btn" onclick="location.reload()">Retry</button></p>'); }
 }
 
 async function viewCrush() {
   const seq = ++renderSeq;
-  $app.innerHTML = '<h2 class="section-title">💘 Crush Zone</h2><p class="muted">Anonymous crush confessions, romantic stories and love polls. ' +
+  $app.innerHTML = '<section class="crush-zone"><h2 class="section-title">Crush Zone</h2><p class="muted">Anonymous crush confessions, romantic stories and love polls. ' +
     'Never post someone\'s private details or identifiable photos without consent — SECRET does not identify or track anyone.</p>' +
-    '<p><a class="btn btn-primary" href="#/create?cat=Crush">Confess your crush</a> <a class="btn" href="#/polls?cat=love">Love polls</a></p><div id="crushBody">' + skeleton() + '</div>';
+    '<p><a class="btn btn-primary" href="#/create?cat=Crush">Confess your crush</a> <a class="btn" href="#/polls?cat=love">Love polls</a></p><div id="crushBody">' + skeleton() + '</div></section>';
   try {
     const [crush, love, polls] = await Promise.all([
       api('/feed?category=Crush&filter=trending&limit=20'), api('/feed?category=Love&filter=trending&limit=20'),
@@ -161,32 +166,32 @@ async function viewCrush() {
     posts.sort((a, b) => (b.reactionsTotal + b.commentsCount) - (a.reactionsTotal + a.commentsCount));
     const featured = posts.filter((p) => p.reactionsTotal + p.commentsCount > 0).slice(0, 3);
     document.getElementById('crushBody').innerHTML =
-      (featured.length ? '<h3>⭐ Featured crush stories</h3><div class="grid">' + featured.map((p) => postCard(p)).join('') + '</div>' : '') +
-      '<h3 style="margin-top:28px">💌 Crush & love confessions</h3>' +
+      (featured.length ? '<h3>Featured crush stories</h3><div class="grid">' + featured.map((p) => postCard(p)).join('') + '</div>' : '') +
+      '<h3>Crush & love confessions</h3>' +
       (posts.length ? '<div class="grid">' + posts.map((p) => postCard(p)).join('') + '</div>'
-        : emptyState('💘', 'No crush confessions yet', 'Your story could be the first one here.', '<p><a class="btn btn-primary" href="#/create?cat=Crush">Confess anonymously</a></p>')) +
-      '<h3 style="margin-top:28px">🗳 Love polls</h3>' +
+        : emptyState('♡', 'No crush confessions yet', 'Your story could be the first one here.', '<p><a class="btn btn-primary" href="#/create?cat=Crush">Confess anonymously</a></p>')) +
+      '<h3>Love polls</h3>' +
       (polls.polls.length ? '<div class="grid">' + polls.polls.map(pollCard).join('') + '</div>'
-        : emptyState('🗳', 'No love polls yet', 'Ask the community a love question, anonymously.', '<p><a class="btn" href="#/polls?cat=love">Create a love poll</a></p>')) +
-      '<div class="card" style="margin-top:24px"><h3>💡 Need anonymous advice?</h3><p class="body-text">Post your situation in Crush or Relationship and let the community reply — or ask the clearly-labeled AI Assistant for supportive words.</p>' +
+        : emptyState('§', 'No love polls yet', 'Ask the community a love question, anonymously.', '<p><a class="btn" href="#/polls?cat=love">Create a love poll</a></p>')) +
+      '<div class="card" style="margin-top:24px"><h3>Need anonymous advice?</h3><p class="body-text">Post your situation in Crush or Relationship and let the community reply — or ask the clearly-labeled AI Assistant for supportive words.</p>' +
       '<p><a class="btn" href="#/create?cat=Relationship">Ask anonymously</a> <a class="btn btn-ghost" href="#/ai">AI Assistant</a></p></div>';
-  } catch (e) { if (seq === renderSeq) document.getElementById('crushBody').innerHTML = emptyState('⚠️', 'Could not load Crush Zone', e.message, ''); }
+  } catch (e) { if (seq === renderSeq) document.getElementById('crushBody').innerHTML = emptyState('!', 'Could not load Crush Zone', e.message, ''); }
 }
 
 async function viewPolls(params) {
   const seq = ++renderSeq;
   const cat = params.get('cat') || 'all'; const filter = params.get('filter') || 'latest';
-  $app.innerHTML = '<h2 class="section-title">🗳 Secret Polls</h2><p class="muted">Anonymous voting — one vote per guest, real counts only.</p>' +
-    '<div class="chips">' + [['all', 'All polls'], ['love', '💘 Love polls'], ['general', 'General']].map(([v, l]) =>
+  $app.innerHTML = '<h2 class="section-title">Secret Polls</h2><p class="muted">Anonymous voting — one vote per guest, real counts only.</p>' +
+    '<div class="chips">' + [['all', 'All polls'], ['love', 'Love polls'], ['general', 'General']].map(([v, l]) =>
       '<a class="chip' + (cat === v ? ' active' : '') + '" href="#/polls?cat=' + v + '&filter=' + filter + '">' + l + '</a>').join('') +
-    '<a class="chip' + (filter === 'trending' ? ' active' : '') + '" href="#/polls?cat=' + cat + '&filter=trending">🔥 Trending</a></div>' +
+    '<a class="chip' + (filter === 'trending' ? ' active' : '') + '" href="#/polls?cat=' + cat + '&filter=trending">Trending</a></div>' +
     '<div class="panel" style="margin:0 0 22px;max-width:none"><h3 style="margin-top:0">Create a poll</h3><form id="pollForm">' +
     '<label for="pollQ">Question</label><input type="text" id="pollQ" maxlength="200" placeholder="Should I tell my crush?" required>' +
     '<div id="pollOpts"><label>Options</label>' +
     '<input type="text" class="poll-opt-input" maxlength="90" placeholder="Option 1" required style="margin-bottom:8px">' +
     '<input type="text" class="poll-opt-input" maxlength="90" placeholder="Option 2" required style="margin-bottom:8px"></div>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-act="add-option">+ Add option</button>' +
-    '<label for="pollCat">Type</label><select id="pollCat"><option value="general">General</option><option value="love"' + (cat === 'love' ? ' selected' : '') + '>💘 Love poll</option></select>' +
+    '<label for="pollCat">Type</label><select id="pollCat"><option value="general">General</option><option value="love"' + (cat === 'love' ? ' selected' : '') + '>Love poll</option></select>' +
     '<label for="pollDays">Expires in</label><select id="pollDays"><option value="1">1 day</option><option value="3" selected>3 days</option><option value="7">7 days</option><option value="30">30 days</option></select>' +
     '<p style="margin-top:18px"><button class="btn btn-primary" type="submit">Publish poll</button></p></form></div>' +
     '<div id="pollList">' + skeleton() + '</div>';
@@ -196,31 +201,31 @@ async function viewPolls(params) {
     if (seq !== renderSeq) return;
     document.getElementById('pollList').innerHTML = data.polls.length
       ? '<div class="grid">' + data.polls.map(pollCard).join('') + '</div>'
-      : emptyState('🗳', 'No polls yet', 'Create the first anonymous poll above.', '');
-  } catch (e) { if (seq === renderSeq) document.getElementById('pollList').innerHTML = emptyState('⚠️', 'Could not load polls', e.message, ''); }
+      : emptyState('§', 'No polls yet', 'Create the first anonymous poll above.', '');
+  } catch (e) { if (seq === renderSeq) document.getElementById('pollList').innerHTML = emptyState('!', 'Could not load polls', e.message, ''); }
 }
 
 async function viewTrending() {
   const seq = ++renderSeq;
-  $app.innerHTML = '<h2 class="section-title">🔥 Trending</h2><p class="muted">Ranked by reactions, discussion and recency — reported posts are pushed down. Real engagement only.</p><div id="trendBody">' + skeleton() + '</div>';
+  $app.innerHTML = '<h2 class="section-title">Trending</h2><p class="muted">Ranked by reactions, discussion and recency — reported posts are pushed down. Real engagement only.</p><div id="trendBody">' + skeleton() + '</div>';
   try {
     const data = await api('/feed?filter=trending&limit=30');
     if (seq !== renderSeq) return;
     document.getElementById('trendBody').innerHTML = data.posts.length
       ? '<div class="grid">' + data.posts.map((p, i) => postCard(p, i + 1)).join('') + '</div>'
-      : emptyState('🔥', 'Nothing trending yet', 'When confessions get reactions and comments, they will rise here.', '<p><a class="btn btn-primary" href="#/create">Share a secret</a></p>');
-  } catch (e) { if (seq === renderSeq) document.getElementById('trendBody').innerHTML = emptyState('⚠️', 'Could not load trending', e.message, ''); }
+      : emptyState('§', 'Nothing trending yet', 'When confessions get reactions and comments, they will rise here.', '<p><a class="btn btn-primary" href="#/create">Share a secret</a></p>');
+  } catch (e) { if (seq === renderSeq) document.getElementById('trendBody').innerHTML = emptyState('!', 'Could not load trending', e.message, ''); }
 }
 
 async function viewSearch(params) {
   const seq = ++renderSeq;
   const q = params.get('q') || '';
-  $app.innerHTML = '<h2 class="section-title">🔎 Search</h2><form id="searchForm" class="toolbar">' +
+  $app.innerHTML = '<h2 class="section-title">Search</h2><form id="searchForm" class="toolbar">' +
     '<input type="search" id="searchQ" placeholder="Search confessions, tags, categories, polls…" value="' + esc(q) + '" style="flex:1;min-width:220px">' +
     '<select id="searchFilter"><option value="latest">Latest</option><option value="trending">Trending</option><option value="discussed">Most Discussed</option><option value="loved">Most Loved</option></select>' +
     '<button class="btn btn-primary" type="submit">Search</button></form><div id="searchBody">' +
     (q ? skeleton() : '<div class="chips">' + boot.categories.map((c) => '<a class="chip" href="#/search?q=' + encodeURIComponent(c) + '">' + esc(c) + '</a>').join('') + '</div>' +
-      emptyState('🔎', 'Search SECRET', 'Find confessions by word, #tag, category or poll question.', '')) + '</div>';
+      emptyState('§', 'Search SECRET', 'Find confessions by word, #tag, category or poll question.', '')) + '</div>';
   if (!q) return;
   try {
     const data = await api('/search?q=' + encodeURIComponent(q));
@@ -239,18 +244,18 @@ async function viewSearch(params) {
     };
     render('latest');
     document.getElementById('searchFilter').onchange = (e) => render(e.target.value);
-  } catch (e) { if (seq === renderSeq) document.getElementById('searchBody').innerHTML = emptyState('⚠️', 'Search failed', e.message, ''); }
+  } catch (e) { if (seq === renderSeq) document.getElementById('searchBody').innerHTML = emptyState('!', 'Search failed', e.message, ''); }
 }
 
 async function viewCreate(params) {
   const seq = ++renderSeq;
   const editId = params.get('edit'); const presetCat = params.get('cat') || '';
   pendingImage = null;
-  $app.innerHTML = '<div class="panel"><h2 class="section-title" style="font-size:28px">' + (editId ? '✏️ Edit confession' : '🤫 Share a secret') + '</h2>' +
+  $app.innerHTML = '<div class="panel journal"><h2 class="section-title">' + (editId ? 'Edit confession' : 'Share a secret') + '</h2>' +
     '<p class="muted">Posted under a random alias. Never include phone numbers, emails, or someone else\'s private details — those posts are held for review.</p>' +
     '<form id="confessForm"><label for="cTitle">Title</label><input type="text" id="cTitle" maxlength="140" placeholder="A title only you would know…" required>' +
     '<label for="cBody">Your confession</label><textarea id="cBody" maxlength="5000" placeholder="Write it like nobody knows your name. Because here, nobody does." required></textarea>' +
-    '<div class="toolbar" style="margin-top:10px"><span class="pill">🤖 AI Assistant</span>' +
+    '<div class="toolbar" style="margin-top:10px"><span class="pill">AI Assistant</span>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-act="ai" data-mode="titles">Suggest titles</button>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-act="ai" data-mode="rewrite">Polish my text</button>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-act="ai" data-mode="safety">Safety check</button></div>' +
@@ -323,33 +328,33 @@ async function viewPost(publicId) {
     if (seq !== renderSeq) return;
     document.title = data.post.title + ' — SECRET';
     $app.innerHTML = '<p><a href="#/">← Back to feed</a></p><div style="max-width:760px;margin:0 auto">' + postCard(data.post) +
-      '<h3 style="margin-top:28px">💬 Anonymous comments (' + data.post.commentsCount + ')</h3>' +
+      '<h3 style="margin-top:28px">Anonymous comments (' + data.post.commentsCount + ')</h3>' +
       '<form id="commentForm"><textarea id="commentBody" maxlength="2000" placeholder="Respond with kindness. You are anonymous here." required style="min-height:84px"></textarea>' +
       '<p><button class="btn btn-primary" type="submit">Comment anonymously</button></p></form>' +
       '<div id="comments">' + (data.comments.length ? data.comments.map((c) => commentHtml(c, publicId)).join('')
-        : emptyState('💬', 'No comments yet', 'Be the first kind voice here.', '')) + '</div></div>';
+        : emptyState('§', 'No comments yet', 'Be the first kind voice here.', '')) + '</div></div>';
     document.getElementById('commentForm').dataset.post = publicId;
   } catch (e) {
-    if (seq === renderSeq) $app.innerHTML = emptyState('🤫', 'Confession not found', e.message, '<p><a class="btn" href="#/">Back to feed</a></p>');
+    if (seq === renderSeq) $app.innerHTML = emptyState('§', 'Confession not found', e.message, '<p><a class="btn" href="#/">Back to feed</a></p>');
   }
 }
 
 function viewAI() {
-  $app.innerHTML = '<div class="panel"><h2 class="section-title" style="font-size:28px">🤖 AI Assistant</h2>' +
+  $app.innerHTML = '<div class="panel"><h2 class="section-title">AI Assistant</h2>' +
     '<p class="muted">Clearly-labeled AI writing help — <b>not a human</b>, never posts fake confessions. ' +
     'It runs with on-device templates (no external AI key), so treat suggestions as a starting point.</p>' +
     '<label for="aiText">Your text</label><textarea id="aiText" maxlength="4000" placeholder="Write what is on your mind…"></textarea>' +
     '<div class="toolbar" style="margin-top:12px">' +
-    [['support', '💜 Emotional support'], ['titles', '✨ Title ideas'], ['rewrite', '✏️ Polish text'], ['reply', '💬 Reply ideas'], ['safety', '🛡 Safety check']]
+    [['support', 'Emotional support'], ['titles', 'Title ideas'], ['rewrite', 'Polish text'], ['reply', 'Reply ideas'], ['safety', 'Safety check']]
       .map(([m, l]) => '<button class="btn btn-ghost btn-sm" data-act="ai-page" data-mode="' + m + '">' + l + '</button>').join('') +
     '</div><div id="aiOut"></div>' +
     '<p class="small muted">In crisis? Call 999 (Bangladesh emergency) or Kaan Pete Roi: 09612-119911.</p></div>';
 }
 async function runAI(mode, text, outEl) {
-  outEl.innerHTML = '<p class="muted">🤖 AI Assistant is thinking…</p>';
+  outEl.innerHTML = '<p class="muted">AI Assistant is thinking…</p>';
   try {
     const r = await api('/ai', { method: 'POST', body: { mode, text } });
-    let html = '<div class="card" style="margin-top:14px"><span class="pill">🤖 AI Assistant</span>';
+    let html = '<div class="card" style="margin-top:14px"><span class="pill">AI Assistant</span>';
     if (r.suggestions) html += '<ul>' + r.suggestions.map((s) => '<li class="body-text">' + esc(s) + '</li>').join('') + '</ul>';
     if (r.rewritten) html += '<p class="body-text">' + esc(r.rewritten) + '</p>' + (r.note ? '<p class="small muted">' + esc(r.note) + '</p>' : '');
     if (r.message) html += '<p class="body-text">' + esc(r.message) + '</p>';
@@ -364,7 +369,7 @@ async function runAI(mode, text, outEl) {
 async function viewProfile(params) {
   const seq = ++renderSeq;
   const tab = params.get('tab') || 'mine';
-  $app.innerHTML = '<h2 class="section-title">◉ Your anonymous profile</h2>' +
+  $app.innerHTML = '<h2 class="section-title">Your anonymous profile</h2>' +
     '<p class="muted">Guest-only identity stored in this browser. Nobody sees who you are.</p><div id="dashBody">' + skeleton() + '</div>';
   try {
     const d = await api('/dashboard');
@@ -372,31 +377,31 @@ async function viewProfile(params) {
     const tabs = [['mine', 'My Secrets'], ['saved', 'Saved'], ['polls', 'My Polls'], ['blocked', 'Blocked'], ['appeals', 'Appeals']];
     let body = '';
     if (tab === 'mine') body = d.mine.length ? '<div class="grid">' + d.mine.map((p) => postCard(p)).join('') + '</div>'
-      : emptyState('🤫', 'No confessions yet', 'Your anonymous posts will live here.', '<p><a class="btn btn-primary" href="#/create">Share a secret</a></p>');
+      : emptyState('§', 'No confessions yet', 'Your anonymous posts will live here.', '<p><a class="btn btn-primary" href="#/create">Share a secret</a></p>');
     else if (tab === 'saved') body = d.saved.length ? '<div class="grid">' + d.saved.map((p) => postCard(p)).join('') + '</div>'
-      : emptyState('🔖', 'Nothing saved', 'Tap Save on any confession to keep it here.', '');
+      : emptyState('§', 'Nothing saved', 'Tap Save on any confession to keep it here.', '');
     else if (tab === 'polls') body = d.myPolls.length ? '<div class="grid">' + d.myPolls.map(pollCard).join('') + '</div>'
-      : emptyState('🗳', 'No polls yet', 'Create an anonymous poll.', '<p><a class="btn" href="#/polls">Create poll</a></p>');
+      : emptyState('§', 'No polls yet', 'Create an anonymous poll.', '<p><a class="btn" href="#/polls">Create poll</a></p>');
     else if (tab === 'blocked') body = d.blocked.length ? d.blocked.map((b) =>
       '<div class="list-row"><span>⛔ <b>' + esc(b.alias) + '</b> <span class="muted small">blocked ' + timeAgo(b.createdAt) + '</span></span>' +
       '<button class="btn btn-ghost btn-sm" data-act="unblock" data-id="' + esc(b.id) + '">Unblock</button></div>').join('')
-      : emptyState('⛔', 'Nobody blocked', 'Blocked aliases will appear here. Their posts and comments stay hidden from you.', '');
+      : emptyState('§', 'Nobody blocked', 'Blocked aliases will appear here. Their posts and comments stay hidden from you.', '');
     else body = '<form id="appealForm"><label for="appealMsg">Appeal to moderation</label>' +
       '<textarea id="appealMsg" maxlength="1000" placeholder="Explain what happened…" required style="min-height:84px"></textarea>' +
       '<p><button class="btn btn-primary" type="submit">Submit appeal</button></p></form>' +
       (d.appeals.length ? d.appeals.map((a) => '<div class="list-row"><span>' + esc(a.message) + '</span><span class="pill">' + esc(a.status) + '</span></div>').join('')
         : '<p class="muted">No appeals yet.</p>');
     document.getElementById('dashBody').innerHTML =
-      (d.suspended ? '<div class="announce">⚠️ This guest identity is suspended. You can still browse and submit an appeal below.</div>' : '') +
+      (d.suspended ? '<div class="announce">This guest identity is suspended. You can still browse and submit an appeal below.</div>' : '') +
       '<div class="tabs">' + tabs.map(([v, l]) => '<a class="chip' + (tab === v ? ' active' : '') + '" href="#/profile?tab=' + v + '">' + l + '</a>').join('') +
-      '<a class="chip" href="#/notifications">🔔 Notifications</a><a class="chip" href="#/settings">⚙️ Settings</a>' +
-      (d.isAdmin ? '<a class="chip" href="#/admin">🛡 Admin panel</a>' : '') + '</div>' + body;
-  } catch (e) { if (seq === renderSeq) document.getElementById('dashBody').innerHTML = emptyState('⚠️', 'Could not load profile', e.message, ''); }
+      '<a class="chip" href="#/notifications">Notifications</a><a class="chip" href="#/settings">Settings</a>' +
+      (d.isAdmin ? '<a class="chip" href="#/admin">Admin panel</a>' : '') + '</div>' + body;
+  } catch (e) { if (seq === renderSeq) document.getElementById('dashBody').innerHTML = emptyState('!', 'Could not load profile', e.message, ''); }
 }
 
 async function viewNotifications() {
   const seq = ++renderSeq;
-  $app.innerHTML = '<h2 class="section-title">🔔 Notifications</h2><div id="notifBody">' + skeleton() + '</div>';
+  $app.innerHTML = '<h2 class="section-title">Notifications</h2><div id="notifBody">' + skeleton() + '</div>';
   try {
     const d = await api('/notifications');
     if (seq !== renderSeq) return;
@@ -405,13 +410,13 @@ async function viewNotifications() {
       (d.notifications.length ? d.notifications.map((n) =>
         '<a href="' + esc(n.link) + '" style="color:inherit;text-decoration:none"><div class="card' + (n.read ? '' : ' notif-unread') + '" style="margin-bottom:10px">' +
         '<p class="body-text" style="margin:0">' + esc(n.text) + '</p><p class="muted small">' + timeAgo(n.createdAt) + (n.read ? '' : ' · new') + '</p></div></a>').join('')
-        : emptyState('🔔', 'No notifications yet', 'Comments, replies, reactions and poll results on your posts will appear here — always anonymously.', ''));
-  } catch (e) { if (seq === renderSeq) document.getElementById('notifBody').innerHTML = emptyState('⚠️', 'Could not load notifications', e.message, ''); }
+        : emptyState('§', 'No notifications yet', 'Comments, replies, reactions and poll results on your posts will appear here — always anonymously.', ''));
+  } catch (e) { if (seq === renderSeq) document.getElementById('notifBody').innerHTML = emptyState('!', 'Could not load notifications', e.message, ''); }
 }
 
 function viewSettings() {
   const code = guest && guest.code ? guest.code : '(created before codes were shown — restore is unavailable for this guest)';
-  $app.innerHTML = '<div class="panel"><h2 class="section-title" style="font-size:28px">⚙️ Settings</h2>' +
+  $app.innerHTML = '<div class="panel"><h2 class="section-title">Settings</h2>' +
     '<h3>Your guest code</h3><p class="muted">This code restores your anonymous identity (your posts, saved items, notifications) on another device. ' +
     'Keep it private — anyone with the code becomes this guest. There is no email or password.</p>' +
     '<div class="code-box"><span style="flex:1">' + esc(code) + '</span>' +
@@ -428,7 +433,7 @@ function viewSettings() {
 
 async function viewAdmin() {
   const seq = ++renderSeq;
-  $app.innerHTML = '<h2 class="section-title">🛡 Admin</h2><div id="adminBody">' + skeleton() + '</div>';
+  $app.innerHTML = '<h2 class="section-title">Admin</h2><div id="adminBody">' + skeleton() + '</div>';
   try {
     const d = await api('/admin');
     if (seq !== renderSeq) return;
@@ -439,9 +444,9 @@ async function viewAdmin() {
       stat('Confessions', s.confessions) + stat('Pending posts', s.pendingPosts) + stat('Comments', s.comments) +
       stat('Reactions', s.reactions) + stat('Polls', s.polls) + stat('Pending reports', s.pendingReports) +
       stat('Removed content', s.removed) + stat('Suspended guests', s.suspended) + '</div>' +
-      '<h3>⏳ Held for review (' + d.pending.length + ')</h3>' +
+      '<h3>Held for review (' + d.pending.length + ')</h3>' +
       (d.pending.length ? d.pending.map((p) => '<div class="card" style="margin-bottom:12px"><b>' + esc(p.title) + '</b> <span class="pill">' + esc(p.publicId) + '</span>' +
-        '<p class="body-text">' + esc(p.body.slice(0, 300)) + '</p><p class="small" style="color:#fda4af">' + esc(p.flagReason || '') + '</p>' +
+        '<p class="body-text">' + esc(p.body.slice(0, 300)) + '</p><p class="small" style="color:#D58C9F">' + esc(p.flagReason || '') + '</p>' +
         '<button class="btn btn-primary btn-sm" data-act="admin" data-action="approvePost" data-public="' + esc(p.publicId) + '">Approve</button> ' +
         '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removePost" data-public="' + esc(p.publicId) + '">Remove</button></div>').join('')
         : '<p class="muted">Nothing held. Auto-hold catches phone numbers, emails and contact handles.</p>') +
@@ -449,43 +454,43 @@ async function viewAdmin() {
         '<div class="list-row"><span>' + esc(c.body.slice(0, 160)) + ' <span class="muted small">' + esc(c.flagReason || '') + '</span></span><span>' +
         '<button class="btn btn-primary btn-sm" data-act="admin" data-action="approveComment" data-comment="' + esc(c.id) + '">Approve</button> ' +
         '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removeComment" data-comment="' + esc(c.id) + '">Remove</button></span></div>').join('') : '') +
-      '<h3 style="margin-top:26px">🚩 Reports queue (' + d.reports.length + ')</h3>' +
+      '<h3 style="margin-top:26px">Reports queue (' + d.reports.length + ')</h3>' +
       (d.reports.length ? d.reports.map((r) => '<div class="list-row"><span><b>' + esc(r.targetType) + '</b> — ' + esc(r.reason) +
         '<br><span class="muted small">' + esc(r.target ? (r.target.title || r.target.body || '') : '(target gone)') + ' · ' + timeAgo(r.createdAt) + '</span></span><span>' +
         '<button class="btn btn-danger btn-sm" data-act="admin-report" data-id="' + esc(r.id) + '" data-remove="1">Remove content</button> ' +
         '<button class="btn btn-ghost btn-sm" data-act="admin-report" data-id="' + esc(r.id) + '">Dismiss</button></span></div>').join('')
         : '<p class="muted">No pending reports.</p>') +
-      '<h3 style="margin-top:26px">📝 Recent confessions</h3>' +
+      '<h3 style="margin-top:26px">Recent confessions</h3>' +
       (d.recentPosts.length ? d.recentPosts.map((p) => '<div class="list-row"><span><a href="#/post/' + esc(p.publicId) + '">' + esc(p.title) + '</a> ' +
         '<span class="pill">' + esc(p.status) + '</span> <span class="muted small">' + esc(p.category) + ' · ' + timeAgo(p.createdAt) + '</span></span><span>' +
         (p.status === 'removed'
           ? '<button class="btn btn-ghost btn-sm" data-act="admin" data-action="restorePost" data-public="' + esc(p.publicId) + '">Restore</button>'
           : '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removePost" data-public="' + esc(p.publicId) + '">Remove</button>') + '</span></div>').join('')
         : '<p class="muted">No confessions yet.</p>') +
-      '<h3 style="margin-top:26px">🗳 Polls</h3>' +
+      '<h3 style="margin-top:26px">Polls</h3>' +
       (d.polls.length ? d.polls.map((p) => '<div class="list-row"><span>' + esc(p.question) + ' <span class="muted small">' + p.totalVotes + ' votes</span></span>' +
         '<button class="btn btn-danger btn-sm" data-act="admin" data-action="deletePoll" data-poll="' + esc(p.id) + '">Delete</button></div>').join('')
         : '<p class="muted">No polls yet.</p>') +
-      '<h3 style="margin-top:26px">👥 Guests</h3>' +
+      '<h3 style="margin-top:26px">Guests</h3>' +
       (d.guests.length ? d.guests.map((g) => '<div class="list-row"><span>Guest <code>' + esc(g.ref) + '</code> <span class="muted small">' +
         g.posts + ' posts · ' + g.comments + ' comments · joined ' + timeAgo(g.createdAt) + (g.suspended ? ' · SUSPENDED' : '') + '</span></span>' +
         '<button class="btn ' + (g.suspended ? 'btn-ghost' : 'btn-danger') + ' btn-sm" data-act="admin" data-action="' + (g.suspended ? 'unsuspendGuest' : 'suspendGuest') + '" data-guest="' + esc(g.ref) + '">' +
         (g.suspended ? 'Unsuspend' : 'Suspend') + '</button></div>').join('') : '<p class="muted">No guests yet.</p>') +
-      '<h3 style="margin-top:26px">🙏 Appeals (' + d.appeals.length + ')</h3>' +
+      '<h3 style="margin-top:26px">Appeals (' + d.appeals.length + ')</h3>' +
       (d.appeals.length ? d.appeals.map((a) => '<div class="list-row"><span>' + esc(a.message) + ' <span class="muted small">guest ' + esc(a.guestRef) + '</span></span><span>' +
         '<button class="btn btn-primary btn-sm" data-act="admin-appeal" data-id="' + esc(a.id) + '" data-approve="1">Approve</button> ' +
         '<button class="btn btn-ghost btn-sm" data-act="admin-appeal" data-id="' + esc(a.id) + '">Reject</button></span></div>').join('')
         : '<p class="muted">No pending appeals.</p>') +
-      '<h3 style="margin-top:26px">🏷 Categories</h3><div>' +
+      '<h3 style="margin-top:26px">Categories</h3><div>' +
       d.categories.map((c) => '<button class="chip' + (c.active ? ' active' : '') + '" data-act="admin" data-action="toggleCategory" data-cat-id="' + esc(c.id) + '" style="margin:0 6px 8px 0">' +
         esc(c.name) + (c.active ? '' : ' (off)') + '</button>').join('') + '</div>' +
       '<form id="addCatForm" class="toolbar"><input type="text" id="newCat" maxlength="40" placeholder="New category" style="max-width:260px">' +
       '<button class="btn btn-ghost btn-sm" type="submit">Add category</button></form>' +
-      '<h3 style="margin-top:26px">⚙️ Site settings</h3><form id="siteSettingsForm">' +
+      '<h3 style="margin-top:26px">Site settings</h3><form id="siteSettingsForm">' +
       '<label for="announce">Announcement banner (blank = hidden)</label><input type="text" id="announce" maxlength="300" value="' + esc(d.settings.announcement) + '">' +
       '<label><input type="checkbox" id="aiEnabled" ' + (d.settings.aiEnabled ? 'checked' : '') + '> AI Assistant enabled</label>' +
       '<p><button class="btn btn-primary" type="submit">Save settings</button></p></form>' +
-      '<h3 style="margin-top:26px">🧾 Moderation log</h3>' +
+      '<h3 style="margin-top:26px">Moderation log</h3>' +
       (d.logs.length ? d.logs.map((l) => '<div class="list-row"><span>' + esc(l.action) + ' <span class="muted small">' + esc(l.detail) + '</span></span><span class="muted small">' + timeAgo(l.createdAt) + '</span></div>').join('')
         : '<p class="muted">No moderation actions yet.</p>');
   } catch (e) {
@@ -722,7 +727,7 @@ function route() {
   else if (seg[0] === 'admin') viewAdmin();
   else if (seg[0] === 'ai') viewAI();
   else if (STATIC_PAGES[seg[0]]) viewStatic(seg[0]);
-  else $app.innerHTML = emptyState('🤫', 'Page not found', 'That corner of SECRET does not exist.', '<p><a class="btn" href="#/">Back home</a></p>');
+  else $app.innerHTML = emptyState('§', 'Page not found', 'That corner of SECRET does not exist.', '<p><a class="btn" href="#/">Back home</a></p>');
 }
 window.addEventListener('hashchange', route);
 (async function init() {
