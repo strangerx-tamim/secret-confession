@@ -491,8 +491,8 @@ async function viewAdmin() {
   } catch (e) {
     if (seq !== renderSeq) return;
     document.getElementById('adminBody').innerHTML =
-      '<div class="panel"><h3>Claim admin</h3><p class="muted">Admin is claimed once with the server setup code (ADMIN_SETUP_CODE). ' +
-      'After the claim, the code alone no longer grants admin to anyone else. This page alone gives no access.</p>' +
+      '<div class="panel"><h3>Claim admin</h3><p class="muted">Claim admin with the server setup code. ' +
+      'On the same device/network you can claim again in another browser with the same code; from another network the code alone gives no access.</p>' +
       '<form id="claimForm"><label for="claimCode">Setup code</label><input type="text" id="claimCode" autocomplete="off" required>' +
       '<p><button class="btn btn-primary" type="submit">Claim admin</button></p></form>' +
       '<p class="small muted">' + esc(e.message) + '</p></div>';
