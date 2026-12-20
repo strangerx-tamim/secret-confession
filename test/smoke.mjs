@@ -15,8 +15,8 @@ const check = (name, cond, extra) => {
   if (cond) { pass++; console.log('PASS', name); }
   else { fail++; console.log('FAIL', name, extra ? JSON.stringify(extra).slice(0, 300) : ''); }
 };
-async function call(method, p, guest, body) {
-  const headers = { 'Content-Type': 'application/json' };
+async function call(method, p, guest, body, extraHeaders) {
+  const headers = { 'Content-Type': 'application/json', ...(extraHeaders || {}) };
   if (guest) { headers['x-guest-id'] = guest.guestId; headers['x-guest-token'] = guest.token; }
   const res = await fetch(BASE + p, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
@@ -125,7 +125,14 @@ try {
   r = await call('POST', '/api/admin/claim', A, { code: 'test-setup-code' });
   check('admin claim with setup code', r.data.admin === true, r.data);
   r = await call('POST', '/api/admin/claim', B, { code: 'test-setup-code' });
-  check('setup code cannot grant second admin', r.status === 403, r.data);
+  check('same-IP other browser re-claims admin with code', r.status === 200 && r.data.admin === true && r.data.reclaim === true, r.data);
+  r = await call('GET', '/api/admin', B);
+  check('re-claimed browser has admin panel', r.status === 200 && !!r.data.stats, r.data);
+  const C = (await call('POST', '/api/guest', null, {})).data;
+  r = await call('POST', '/api/admin/claim', C, { code: 'test-setup-code' }, { 'x-forwarded-for': '203.0.113.9' });
+  check('other-IP setup code cannot grant admin', r.status === 403, r.data);
+  r = await call('GET', '/api/admin', C);
+  check('other-IP guest has no admin panel', r.status === 403, r.data);
   r = await call('GET', '/api/admin', A);
   check('admin stats + pending queue + reports', r.data.stats.guests >= 2 && r.data.pending.some((p) => p.publicId === heldId) && r.data.reports.length >= 1, r.data.stats);
   const { createHash } = await import('crypto');
@@ -158,8 +165,8 @@ try {
 
   r = await call('PATCH', '/api/confessions/' + post.publicId, A, { title: 'Campus crush confession (updated)' });
   check('edit own confession', r.data.post.title.includes('updated'), r.data);
-  r = await call('DELETE', '/api/confessions/' + post.publicId, B);
-  check('cannot delete others confession', r.status === 403, r.data);
+  r = await call('DELETE', '/api/confessions/' + post.publicId, C);
+  check('non-admin cannot delete others confession', r.status === 403, r.data);
 } catch (e) {
   fail++; console.log('FAIL harness error', e.message);
 } finally {
