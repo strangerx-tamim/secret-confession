@@ -15,6 +15,13 @@ const server = http.createServer((req, res) => {
   if (!file.startsWith(pub) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(pub, 'index.html');
   res.setHeader('Content-Type', MIME[path.extname(file)] || 'application/octet-stream');
   res.setHeader('X-Content-Type-Options', 'nosniff');
+  /* The HTML shell must always revalidate so phones never mix a cached old
+     shell with new assets (or vice versa). Versioned assets (?v=...) and
+     fonts are immutable — a version bump changes the URL. */
+  if (path.extname(file) === '.html') res.setHeader('Cache-Control', 'no-cache');
+  else if (url.searchParams.has('v') || url.pathname.startsWith('/fonts/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  else if (path.extname(file) === '.svg') res.setHeader('Cache-Control', 'public, max-age=86400');
+  else res.setHeader('Cache-Control', 'no-cache');
   fs.createReadStream(file).pipe(res);
 });
 const port = process.env.PORT || 4173;
