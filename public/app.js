@@ -158,7 +158,7 @@ function normalizeCounts(counts) {
 }
 function rxSummaryHtml(counts, my, commentsCount) {
   const total = REACTION_UI.reduce((s, [t]) => s + (counts[t] || 0), 0);
-  if (!total && !commentsCount) return '';
+  if (!total) return '';
   const top = REACTION_UI.filter(([t]) => counts[t] > 0)
     .sort((a, b) => counts[b[0]] - counts[a[0]]).slice(0, 3);
   const circles = top.map(([t, emoji], i) =>
@@ -170,8 +170,7 @@ function rxSummaryHtml(counts, my, commentsCount) {
     else label = String(total);
   }
   return '<div class="react-summary">' +
-    (total ? '<span class="rx-summary-left"><span class="rx-circles">' + circles + '</span><span class="rx-total">' + label + '</span></span>' : '<span></span>') +
-    (commentsCount ? '<span class="rx-comments">' + commentsCount + (commentsCount === 1 ? ' comment' : ' comments') + '</span>' : '') +
+    '<span class="rx-summary-left"><span class="rx-circles">' + circles + '</span><span class="rx-total">' + label + '</span></span>' +
     '</div>';
 }
 function likeBtnHtml(item, kind, id, commentsCount) {
