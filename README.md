@@ -1,14 +1,17 @@
-# SECRET — Anonymous Confession Platform (Vercel)
+# SECRET — Anonymous Community Platform (Render/Vercel)
 
 **Your Secret. Your Identity. Your Freedom.**
 
-Guest-only anonymous confession platform. No login, no signup, no fake
-confessions, no fake engagement. Starts empty with honest empty states.
+Guest-only anonymous community platform: communities (s/<name>), posts,
+upvote/downvote scoring, Hot/New/Top/Rising feeds, comments, community
+polls and a clearly-labeled AI Post Helper. No login, no signup, no fake
+posts, no fake engagement. Stored category values are legacy/internal and
+display-mapped to neutral community names so older posts keep working.
 
 ## Architecture
 
 - `public/` — static frontend (vanilla JS SPA, hash routing, mobile-first,
-  bottom nav on phones, dark purple/black glassmorphism). Assets are
+  bottom nav on phones, dark discussion-first theme). Assets are
   cache-busted with `?v=` — bump the version in `public/index.html` on
   every `app.js`/`styles.css` release.
 - `api/[...slug].js` — one Vercel serverless function; all logic lives in
@@ -17,7 +20,8 @@ confessions, no fake engagement. Starts empty with honest empty states.
   - `DATABASE_URL` set → Postgres (Neon works). Tables are auto-created
     (`guests`, `confessions`, `reactions`, `comments`, `comment_reactions`,
     `polls`, `poll_options`, `poll_votes`, `saved_posts`, `notifications`,
-    `reports`, `blocked_users`, `moderation_logs`, `appeals`,
+    `reports`, `blocked_users`, `moderation_logs`, `appeals`, `votes`,
+    `comment_votes`,
     `rate_events`, `site_settings`, `categories`), each
     `(id TEXT PK, data JSONB)`. Requests run in a transaction under an
     advisory lock and write back only changed collections — simple and
