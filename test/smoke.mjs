@@ -65,6 +65,12 @@ try {
   check('reaction Love counts 1', r.data.post.reactions.Love === 1 && r.data.post.reactionsTotal === 1, r.data.post);
   r = await call('POST', '/api/confessions/' + post.publicId + '/react', B, { type: 'Sad' });
   check('reaction change, no duplicate', r.data.post.reactions.Love === 0 && r.data.post.reactions.Sad === 1 && r.data.post.reactionsTotal === 1, r.data.post);
+  r = await call('POST', '/api/posts/' + post.publicId + '/react', A, { type: 'Funny' });
+  check('react via /posts alias + myReaction', r.data.post.reactions.Funny === 1 && r.data.post.myReaction === 'Funny' && r.data.post.reactionsTotal === 2, r.data.post);
+  r = await call('POST', '/api/posts/' + post.publicId + '/react', A, { type: null });
+  check('reaction toggle off', r.data.post.reactions.Funny === 0 && r.data.post.myReaction === null && r.data.post.reactionsTotal === 1, r.data.post);
+  r = await call('GET', '/api/feed', B);
+  check('feed carries reactions + myReaction', r.data.posts.find((p) => p.publicId === post.publicId).myReaction === 'Sad', r.data.posts);
 
   // Voting: legacy reaction total (1) seeds the score.
   r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: 1 });
@@ -97,6 +103,10 @@ try {
   check('post detail nests replies', r.data.comments.length === 1 && r.data.comments[0].replies.length === 1, r.data.comments);
   r = await call('POST', '/api/comments/' + comment.id + '/react', A, { type: 'Love' });
   check('comment legacy reaction seeds score', r.data.comment.reactions.Love === 1 && r.data.comment.score === 1, r.data);
+  r = await call('POST', '/api/comments/' + comment.id + '/react', B, { type: 'Funny' });
+  check('comment reaction counts + myReaction', r.data.comment.reactions.Funny === 1 && r.data.comment.myReaction === 'Funny' && r.data.comment.score === 2, r.data);
+  r = await call('POST', '/api/comments/' + comment.id + '/react', B, { type: null });
+  check('comment reaction toggle off', !r.data.comment.reactions.Funny && r.data.comment.myReaction === null && r.data.comment.score === 1, r.data);
   r = await call('POST', '/api/comments/' + comment.id + '/vote', A, { dir: 1 });
   check('comment upvote', r.data.score === 2 && r.data.myVote === 1, r.data);
   r = await call('POST', '/api/comments/' + comment.id + '/vote', A, { dir: -1 });
