@@ -96,7 +96,13 @@ async function loadBoot() {
 }
 const skeleton = () => '<div class="feed-list"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
 const emptyState = (big, title, text, cta) => '<div class="empty"><div class="big">' + big + '</div><h3>' + esc(title) + '</h3><p>' + esc(text) + '</p>' + (cta || '') + '</div>';
-const communityIcon = (stored) => '<span class="comm-icon">' + esc(communityName(stored).charAt(0)) + '</span>';
+const COMMUNITY_COLORS = {
+  Bangladesh: '#2FBF8F', People: '#E5486C', AskSECRET: '#F2B25C', Advice: '#7FB3E8',
+  Friendship: '#F28BB4', CollegeLife: '#9B8CF2', Family: '#E88B5A', Secrets: '#B79CED',
+  Funny: '#F5D76E', Vent: '#8FA3C7', LifeStories: '#D98CB3', Other: '#A8B8A0'
+};
+const communityColor = (stored) => COMMUNITY_COLORS[communityName(stored)] || '#E5486C';
+const communityIcon = (stored) => '<span class="comm-icon" style="--comm:' + communityColor(stored) + '">' + esc(communityName(stored).charAt(0)) + '</span>';
 
 function renderRails() {
   const cats = boot.categories || [];
@@ -123,7 +129,7 @@ function renderRails() {
       '<p class="rail-stat"><b>' + (boot.totalPosts || 0) + '</b> posts · <b>' + cats.length + '</b> communities</p>' +
       '<a class="btn btn-primary btn-sm rail-cta" href="#/create">Create Post</a></div>' +
       '<div class="rail-card"><h4>Popular communities</h4>' +
-      popular.map((c) => '<a class="rail-comm" href="#/s/' + esc(communityName(c)) + '">' + communityIcon(c) +
+      popular.map((c, i) => '<a class="rail-comm" href="#/s/' + esc(communityName(c)) + '"><span class="rail-rank">' + (i + 1) + '</span>' + communityIcon(c) +
         '<span>s/' + esc(communityName(c)) + '</span>' +
         (counts[c] ? '<span class="side-count">' + counts[c] + ' posts</span>' : '') + '</a>').join('') + '</div>' +
       '<div class="rail-card"><h4>Community rules</h4><ol class="rail-rules">' +
@@ -446,7 +452,7 @@ function sortBar(sort, scope) {
 function communityChips(activeStored) {
   return '<div class="chips mobile-chips">' +
     '<a class="chip' + (!activeStored ? ' active' : '') + '" href="#/">All</a>' +
-    boot.categories.map((c) => '<a class="chip' + (activeStored === c ? ' active' : '') + '" href="#/s/' + esc(communityName(c)) + '">s/' + esc(communityName(c)) + '</a>').join('') +
+    boot.categories.map((c) => '<a class="chip' + (activeStored === c ? ' active' : '') + '" href="#/s/' + esc(communityName(c)) + '"><span class="chip-dot" style="--comm:' + communityColor(c) + '"></span>s/' + esc(communityName(c)) + '</a>').join('') +
     '</div>';
 }
 
@@ -460,7 +466,7 @@ async function viewFeed(opts) {
   let head = '';
   if (opts.category) {
     const name = communityName(opts.category);
-    head = '<section class="comm-head"><div class="comm-head-top">' + communityIcon(opts.category) +
+    head = '<section class="comm-head" style="--comm:' + communityColor(opts.category) + '"><div class="comm-head-top">' + communityIcon(opts.category) +
       '<div><h2>s/' + esc(name) + '</h2><p class="muted">' + esc(COMMUNITY_DESC[name] || 'An anonymous SECRET community.') + '</p></div>' +
       '<button class="btn ' + (isJoined(opts.category) ? 'btn-ghost' : 'btn-primary') + ' btn-sm comm-join" data-act="join" data-cat="' + esc(opts.category) + '">' +
       (isJoined(opts.category) ? 'Joined' : 'Join') + '</button></div>' +
