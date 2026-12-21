@@ -56,11 +56,68 @@ function timeAgo(ts) {
   return Math.floor(s / 86400) + 'd ago';
 }
 function toast(msg, isErr) {
+  const wrap = document.getElementById('toastWrap');
+  if (!wrap) return;
   const el = document.createElement('div');
   el.className = 'toast' + (isErr ? ' err' : '');
   el.textContent = msg;
-  document.getElementById('toastWrap').appendChild(el);
+  wrap.appendChild(el);
   setTimeout(() => el.remove(), 4200);
+}
+/* Device fingerprint for ban enforcement: a stable SHA-256 hash of canvas +
+   device signals, kept in localStorage and sent as x-device-id. Only the
+   hash leaves the browser; clearing site data recomputes the same hash on
+   the same device, so a device ban cannot be dodged by starting fresh. */
+let deviceId = '';
+try { deviceId = localStorage.getItem('secret_device') || ''; } catch (e) { deviceId = ''; }
+async function computeDeviceId() {
+  if (/^[a-f0-9]{64}$/.test(deviceId)) return deviceId;
+  let canvasData = '';
+  try {
+    const c = document.createElement('canvas'); c.width = 240; c.height = 60;
+    const ctx = c.getContext('2d');
+    ctx.textBaseline = 'top'; ctx.font = '16px Manrope, sans-serif'; ctx.fillStyle = '#E5486C';
+    ctx.fillText('SECRET 🔑 fingerprint', 4, 6);
+    ctx.font = '13px Georgia, serif'; ctx.fillStyle = '#F2B25C';
+    ctx.fillText('anonymous communities § 12345', 4, 30);
+    ctx.fillStyle = 'rgba(183,156,237,.7)'; ctx.beginPath(); ctx.arc(205, 28, 17, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(47,191,143,.6)'; ctx.fillRect(150, 38, 60, 14);
+    canvasData = c.toDataURL();
+  } catch (e) { canvasData = ''; }
+  const parts = [navigator.userAgent, navigator.language, (navigator.languages || []).join(','),
+    screen.width + 'x' + screen.height + 'x' + screen.colorDepth,
+    screen.availWidth + 'x' + screen.availHeight,
+    (Intl.DateTimeFormat().resolvedOptions().timeZone || ''),
+    navigator.hardwareConcurrency || '', navigator.deviceMemory || '',
+    navigator.platform || '', navigator.maxTouchPoints || '', canvasData];
+  const raw = parts.join('|');
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw));
+    deviceId = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    let out = ''; let h = 0x811c9dc5;
+    for (let round = 0; round < 8; round++) {
+      for (let i = 0; i < raw.length; i++) { h ^= raw.charCodeAt(i) + round; h = Math.imul(h, 0x01000193); }
+      out += (h >>> 0).toString(16).padStart(8, '0');
+    }
+    deviceId = out.slice(0, 64);
+  }
+  try { localStorage.setItem('secret_device', deviceId); } catch (e) { /* private mode */ }
+  return deviceId;
+}
+let bannedShown = false;
+function showBanned(reason) {
+  if (bannedShown) return;
+  bannedShown = true;
+  document.title = 'Banned — SECRET';
+  document.body.innerHTML = '<div class="banned-screen"><div class="banned-card">' +
+    '<span class="brand-mark"><svg viewBox="0 0 24 24" fill="#FFF3E8" aria-hidden="true"><circle cx="12" cy="9" r="4.2"/><path d="M10.1 12.4h3.8l1.5 7.1H8.6z"/></svg></span>' +
+    '<div class="brand-name">SECRET<span class="brand-dot">.</span></div>' +
+    '<h1>You are banned from SECRET</h1>' +
+    '<p class="muted">This device and network connection can no longer access SECRET. ' +
+    'Creating a new guest will not restore access.</p>' +
+    (reason ? '<p class="banned-reason">Reason: ' + esc(reason) + '</p>' : '') +
+    '</div></div>';
 }
 function confirmModal(title, text, confirmLabel) {
   return new Promise((resolve) => {
@@ -76,9 +133,15 @@ async function api(path, opts) {
   opts = opts || {};
   const headers = { 'Content-Type': 'application/json' };
   if (guest) { headers['x-guest-id'] = guest.guestId; headers['x-guest-token'] = guest.token; }
+  if (deviceId) headers['x-device-id'] = deviceId;
   const res = await fetch('/api' + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || ('Request failed (' + res.status + ')'));
+  if (!res.ok) {
+    if (data.banned) showBanned(data.reason);
+    const e = new Error(data.error || ('Request failed (' + res.status + ')'));
+    e.banned = !!data.banned;
+    throw e;
+  }
   return data;
 }
 function saveGuest(g) { guest = g; localStorage.setItem('secret_guest', JSON.stringify(g)); }
@@ -91,6 +154,16 @@ async function loadBoot() {
     boot = await api('/bootstrap');
     const badge = document.getElementById('notifBadge');
     if (boot.unread > 0) { badge.hidden = false; badge.textContent = boot.unread; } else badge.hidden = true;
+    let rb = document.getElementById('reportsBtn');
+    if (boot.isAdmin) {
+      if (!rb) {
+        rb = document.createElement('a');
+        rb.id = 'reportsBtn'; rb.className = 'btn btn-ghost btn-sm'; rb.href = '#/reports';
+        const actions = document.querySelector('.top-actions');
+        if (actions) actions.insertBefore(rb, actions.lastElementChild);
+      }
+      rb.innerHTML = '🚩 Reports' + (boot.openReports ? '<span class="nav-count">' + boot.openReports + '</span>' : '');
+    } else if (rb) rb.remove();
     renderRails();
   } catch (e) { /* keep defaults */ }
 }
@@ -103,6 +176,14 @@ const COMMUNITY_COLORS = {
 };
 const communityColor = (stored) => COMMUNITY_COLORS[communityName(stored)] || '#E5486C';
 const communityIcon = (stored) => '<span class="comm-icon" style="--comm:' + communityColor(stored) + '">' + esc(communityName(stored).charAt(0)) + '</span>';
+/* SECRETADMIN identity: golden neon tick badge (scalloped seal, gold
+   gradient, glowing halo, shine sweep — see .admin-badge in styles.css). */
+const ADMIN_BADGE = '<span class="admin-badge-wrap" title="SECRET Admin" role="img" aria-label="SECRET Admin verified"><span class="admin-badge"></span></span>';
+function authorHtml(item, bold) {
+  if (item && item.authorIsAdmin) return '<span class="admin-name">SECRETADMIN</span>' + ADMIN_BADGE;
+  const name = 'u/' + esc((item && item.alias) || 'Anonymous');
+  return bold ? '<b>' + name + '</b>' : name;
+}
 
 function renderRails() {
   const cats = boot.categories || [];
@@ -111,7 +192,12 @@ function renderRails() {
   if (side) {
     side.innerHTML =
       '<nav class="side-nav"><a href="#/" data-nav="home">⌂ Home</a><a href="#/popular" data-nav="popular">↗ Popular</a>' +
-      '<a href="#/polls" data-nav="polls">▦ Polls</a><a href="#/ai" data-nav="ai">✦ AI Post Helper</a></nav>' +
+      '<a href="#/polls" data-nav="polls">▦ Polls</a><a href="#/ai" data-nav="ai">✦ AI Post Helper</a>' +
+      (boot.isAdmin
+        ? '<a href="#/reports" data-nav="reports">🚩 Reports' +
+          (boot.openReports ? '<span class="nav-count">' + boot.openReports + '</span>' : '') + '</a>' +
+          '<a href="#/admin" data-nav="admin">🛡 Admin panel</a>'
+        : '') + '</nav>' +
       '<h4 class="side-head">Communities</h4><div class="side-comms">' +
       cats.map((c) => '<div class="side-comm"><a href="#/s/' + esc(communityName(c)) + '">' + communityIcon(c) +
         '<span class="side-comm-name">s/' + esc(communityName(c)) + '</span>' +
@@ -405,7 +491,7 @@ function postCard(p, rank) {
   return '<article class="card post-card">' + voteCol(p) + '<div class="post-main">' +
     '<div class="meta">' + communityIcon(p.category) +
     '<a class="comm-link" href="#/s/' + esc(communityName(p.category)) + '">s/' + esc(communityName(p.category)) + '</a>' +
-    '<span>· u/' + esc(p.alias) + ' · ' + timeAgo(p.createdAt) + '</span>' +
+    '<span>· ' + authorHtml(p) + ' · ' + timeAgo(p.createdAt) + '</span>' +
     (flair ? '<span class="pill pill-flair">' + esc(flair) + '</span>' : '') + status +
     (rank ? '<span class="pill">#' + rank + ' in Popular</span>' : '') + '</div>' +
     '<h3><a href="#/post/' + esc(p.publicId) + '">' + esc(p.title) + '</a></h3>' +
@@ -420,7 +506,9 @@ function postCard(p, rank) {
     '<button class="link-btn" data-act="save" data-id="' + esc(p.publicId) + '">' + (p.saved ? '🔖 Saved' : '🔖 Save') + '</button>' +
     (p.isMine
       ? '<a class="link-btn" href="#/create?edit=' + esc(p.publicId) + '">✏️ Edit</a><button class="link-btn" data-act="delete-post" data-id="' + esc(p.publicId) + '">🗑 Delete</button>'
-      : '<button class="link-btn" data-act="report-post" data-id="' + esc(p.publicId) + '">🚩 Report</button><button class="link-btn" data-act="block-post" data-id="' + esc(p.publicId) + '">⛔ Block</button>') +
+      : '<button class="link-btn" data-act="report-post" data-id="' + esc(p.publicId) + '">🚩 Report</button><button class="link-btn" data-act="block-post" data-id="' + esc(p.publicId) + '">⛔ Block</button>' +
+        (boot.isAdmin && !p.authorIsAdmin
+          ? '<button class="link-btn link-btn-danger" data-act="ban-open" data-public="' + esc(p.publicId) + '" data-alias="' + esc(p.alias) + '">🚫 Ban author</button>' : '')) +
     '<span class="muted small post-id">' + esc(p.publicId) + '</span></div></div></article>';
 }
 function pollCard(poll) {
@@ -431,8 +519,8 @@ function pollCard(poll) {
       (poll.expired || poll.myVote ? ' disabled' : '') + '><span class="poll-bar" style="width:' + (show ? pct : 0) + '%"></span>' +
       '<span><span>' + esc(o.text) + (poll.myVote === o.id ? ' ✓' : '') + '</span><span>' + (show ? pct + '% · ' + o.votes : '') + '</span></span></button>';
   }).join('');
-  return '<article class="card"><div class="meta"><span class="avatar">' + esc((poll.alias || 'A').charAt(0)) + '</span>' +
-    '<span>u/' + esc(poll.alias) + ' · ' + timeAgo(poll.createdAt) + '</span><span class="pill">Poll</span>' +
+  return '<article class="card"><div class="meta"><span class="avatar' + (poll.authorIsAdmin ? ' avatar-admin' : '') + '">' + esc((poll.alias || 'A').charAt(0)) + '</span>' +
+    '<span>' + authorHtml(poll) + ' · ' + timeAgo(poll.createdAt) + '</span><span class="pill">Poll</span>' +
     '<span class="pill">' + (poll.expired ? 'Ended' : 'Ends in ' + timeAgo(poll.expiresAt).replace(' ago', '')) + '</span></div>' +
     '<h3>' + esc(poll.question) + '</h3>' + opts +
     '<div class="card-actions"><span class="muted small">' + poll.totalVotes + ' votes · anonymous</span>' +
@@ -573,7 +661,9 @@ async function viewCreate(params) {
   const editId = params.get('edit'); const presetCat = params.get('cat') || '';
   pendingImage = null;
   $app.innerHTML = '<div class="panel panel-wide"><h2 class="section-title">' + (editId ? 'Edit post' : 'Create post') + '</h2>' +
-    '<p class="muted">Posted anonymously as u/&lt;random alias&gt;. Never include phone numbers, emails, or someone else\'s private details — those posts are held for review.</p>' +
+    (boot.isAdmin
+      ? '<p class="muted">You are posting as ' + authorHtml({ authorIsAdmin: true }) + ' — everyone sees the golden admin badge on your posts and comments.</p>'
+      : '<p class="muted">Posted anonymously as u/&lt;random alias&gt;. Never include phone numbers, emails, or someone else\'s private details — those posts are held for review.</p>') +
     '<form id="postForm"><label for="cCat">Community</label><select id="cCat">' + boot.categories.map((c) =>
       '<option value="' + esc(c) + '"' + (c === presetCat ? ' selected' : '') + '>s/' + esc(communityName(c)) + '</option>').join('') + '</select>' +
     '<label for="cTitle">Title</label><input type="text" id="cTitle" maxlength="140" placeholder="An interesting title" required>' +
@@ -627,8 +717,8 @@ function compressImage(file) {
 
 function commentHtml(c, postId) {
   const rb = reactionBlock(c, 'comment', c.id, 0);
-  return '<div class="comment"><span class="avatar">' + esc((c.alias || 'A').charAt(0)) + '</span><div class="comment-main">' +
-    '<div class="meta"><b>u/' + esc(c.alias) + '</b><span>· ' + timeAgo(c.createdAt) + '</span></div>' +
+  return '<div class="comment"><span class="avatar' + (c.authorIsAdmin ? ' avatar-admin' : '') + '">' + esc((c.alias || 'A').charAt(0)) + '</span><div class="comment-main">' +
+    '<div class="meta">' + authorHtml(c, true) + '<span>· ' + timeAgo(c.createdAt) + '</span></div>' +
     '<p class="body-text comment-body">' + esc(c.body) + '</p>' + rb.summary +
     '<div class="card-actions comment-actions">' + rb.button +
     '<span class="comment-votes">' +
@@ -637,7 +727,9 @@ function commentHtml(c, postId) {
     '<button class="vote-btn down' + (c.myVote === -1 ? ' active' : '') + '" data-act="vote-comment" data-id="' + esc(c.id) + '" data-dir="-1" aria-label="Downvote comment">▼</button></span>' +
     '<button class="link-btn" data-act="reply-toggle" data-id="' + esc(c.id) + '">↩ Reply</button>' +
     (c.isMine ? '<button class="link-btn" data-act="delete-comment" data-id="' + esc(c.id) + '">🗑 Delete</button>'
-      : '<button class="link-btn" data-act="report-comment" data-id="' + esc(c.id) + '">🚩 Report</button><button class="link-btn" data-act="block-comment" data-id="' + esc(c.id) + '">⛔ Block</button>') +
+      : '<button class="link-btn" data-act="report-comment" data-id="' + esc(c.id) + '">🚩 Report</button><button class="link-btn" data-act="block-comment" data-id="' + esc(c.id) + '">⛔ Block</button>' +
+        (boot.isAdmin && !c.authorIsAdmin
+          ? '<button class="link-btn link-btn-danger" data-act="ban-open" data-comment="' + esc(c.id) + '" data-alias="' + esc(c.alias) + '">🚫 Ban author</button>' : '')) +
     '</div>' +
     '<form class="reply-form" data-parent="' + esc(c.id) + '" hidden>' +
     '<textarea maxlength="2000" placeholder="Add your reply…" required class="reply-box"></textarea>' +
@@ -718,9 +810,13 @@ async function viewProfile(params) {
         : '<p class="muted">No appeals yet.</p>');
     document.getElementById('dashBody').innerHTML =
       (d.suspended ? '<div class="announce">This guest identity is suspended. You can still browse and submit an appeal below.</div>' : '') +
+      (d.isAdmin ? '<p class="admin-identity">' + authorHtml({ authorIsAdmin: true }) +
+        ' <span class="muted small">— you are the SECRET admin. Your posts and comments carry the golden badge.</span></p>' : '') +
       '<div class="tabs">' + tabs.map(([v, l]) => '<a class="chip' + (tab === v ? ' active' : '') + '" href="#/profile?tab=' + v + '">' + l + '</a>').join('') +
       '<a class="chip" href="#/notifications">Notifications</a><a class="chip" href="#/settings">Settings</a>' +
-      (d.isAdmin ? '<a class="chip" href="#/admin">Admin panel</a>' : '') + '</div>' + body;
+      (d.isAdmin ? '<a class="chip" href="#/reports">🚩 Reports' +
+        (d.openReports ? '<span class="nav-count">' + d.openReports + '</span>' : '') + '</a>' +
+        '<a class="chip" href="#/admin">Admin panel</a>' : '') + '</div>' + body;
   } catch (e) { if (seq === renderSeq) document.getElementById('dashBody').innerHTML = emptyState('!', 'Could not load profile', e.message, ''); }
 }
 
@@ -742,6 +838,8 @@ async function viewNotifications() {
 function viewSettings() {
   const code = guest && guest.code ? guest.code : '(created before codes were shown — restore is unavailable for this guest)';
   $app.innerHTML = '<div class="panel panel-wide"><h2 class="section-title">Settings</h2>' +
+    (boot.isAdmin ? '<p class="admin-identity">' + authorHtml({ authorIsAdmin: true }) +
+      ' <span class="muted small">— admin identity active on this browser.</span></p>' : '') +
     '<h3>Your guest code</h3><p class="muted">This code restores your anonymous identity (your posts, saved items, notifications) on another device. ' +
     'Keep it private — anyone with the code becomes this guest. There is no email or password.</p>' +
     '<div class="code-box"><span class="code-text">' + esc(code) + '</span>' +
@@ -756,6 +854,125 @@ function viewSettings() {
     '<button class="btn btn-danger" data-act="start-fresh">Start fresh as a new guest</button></div>';
 }
 
+/* ---------- Admin: Reports panel, ban dialog, banned list ---------- */
+function reportGroupHtml(gr) {
+  const t = gr.target;
+  const head = '<div class="meta"><span class="pill pill-danger">🚩 ' + gr.reportCount +
+    (gr.reportCount === 1 ? ' report' : ' reports') + '</span>' +
+    '<span class="pill">' + esc(gr.targetType) + '</span>' +
+    (t && t.category ? '<span>s/' + esc(communityName(t.category)) + '</span>' : '') +
+    (t ? '<span>by ' + authorHtml(t) + ' · ' + timeAgo(t.createdAt) + '</span>' : '<span>(content gone)</span>') +
+    (t && t.status !== 'published' ? '<span class="pill">' + esc(t.status) + '</span>' : '') + '</div>';
+  const title = !t ? '<h3>(deleted content)</h3>'
+    : t.type === 'post'
+      ? '<h3><a href="#/post/' + esc(t.publicId) + '">' + esc(t.title) + '</a></h3><p class="body-text">' + esc(t.body) + '</p>'
+      : '<p class="body-text report-comment-body">' + esc(t.body) + '</p>' +
+        (t.postPublicId ? '<p class="small muted">on post <a href="#/post/' + esc(t.postPublicId) + '">' + esc(t.postTitle || t.postPublicId) + '</a></p>' : '');
+  const rows = gr.reports.map((r) =>
+    '<div class="report-reason-row"><span>“' + esc(r.reason) + '”</span>' +
+    '<span class="muted small">— ' + (r.reporterIsSystem ? 'System' : 'u/' + esc(r.reporterAlias)) +
+    ' · ' + timeAgo(r.createdAt) + '</span></div>').join('');
+  const viewBtn = t && (t.publicId || t.postPublicId)
+    ? '<a class="btn btn-ghost btn-sm" href="#/post/' + esc(t.publicId || t.postPublicId) + '">View post</a> ' : '';
+  const deleteBtn = t && t.status !== 'removed'
+    ? '<button class="btn btn-danger btn-sm" data-act="admin-delete-target"' +
+      (t.type === 'post' ? ' data-public="' + esc(t.publicId) + '"' : ' data-comment="' + esc(t.commentId) + '"') +
+      '>Delete ' + t.type + '</button> ' : '';
+  const banBtn = t && !t.authorIsAdmin
+    ? '<button class="btn btn-danger btn-sm" data-act="ban-open"' +
+      (t.type === 'post' ? ' data-public="' + esc(t.publicId) + '"' : ' data-comment="' + esc(t.commentId) + '"') +
+      ' data-alias="' + esc(t.alias) + '" data-has-ip="' + (t.hasIp ? '1' : '0') +
+      '" data-has-device="' + (t.hasDevice ? '1' : '0') + '">🚫 Ban author</button> ' : '';
+  const dismissBtn = '<button class="btn btn-ghost btn-sm" data-act="dismiss-reports"' +
+    (t && t.type === 'post' ? ' data-public="' + esc(t.publicId) + '"'
+      : t ? ' data-comment="' + esc(t.commentId) + '"' : ' data-target="' + esc(gr.targetId) + '"') +
+    '>Dismiss reports</button>';
+  return '<div class="card admin-card report-card">' + head + title +
+    '<div class="report-reasons">' + rows + '</div>' +
+    '<div class="card-actions">' + viewBtn + deleteBtn + banBtn + dismissBtn + '</div></div>';
+}
+function bansHtml(bans) {
+  const active = (bans || []).filter((b) => b.active);
+  const inactive = (bans || []).length - active.length;
+  if (!active.length) return '<p class="muted">Nobody is banned right now.' +
+    (inactive ? ' (' + inactive + ' past ban' + (inactive === 1 ? '' : 's') + ' lifted.)' : '') + '</p>';
+  return active.map((b) =>
+    '<div class="list-row"><span>🚫 <b>' + esc(b.alias ? 'u/' + b.alias : 'Guest ' + (b.guestRef || '')) + '</b> ' +
+    (b.scopes.guest ? '<span class="pill">Account</span> ' : '') +
+    (b.scopes.ip ? '<span class="pill">IP</span> ' : '') +
+    (b.scopes.device ? '<span class="pill">Device</span> ' : '') +
+    '<span class="muted small">' + esc(b.reason) + ' · banned ' + timeAgo(b.createdAt) +
+    (b.postPublicId ? ' · <a href="#/post/' + esc(b.postPublicId) + '">' + esc(b.postPublicId) + '</a>' : '') +
+    '</span></span>' +
+    '<button class="btn btn-ghost btn-sm" data-act="unban" data-id="' + esc(b.id) + '">Unban</button></div>').join('') +
+    (inactive ? '<p class="muted small">' + inactive + ' past ban' + (inactive === 1 ? '' : 's') + ' lifted.</p>' : '');
+}
+function banDialog(opts) {
+  return new Promise((resolve) => {
+    const wrap = document.getElementById('modalWrap');
+    if (!wrap) { resolve(null); return; }
+    const ipKnown = opts.hasIp !== '0';
+    const deviceKnown = opts.hasDevice !== '0';
+    wrap.innerHTML = '<div class="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-label="Ban user">' +
+      '<h3>🚫 Ban ' + esc(opts.alias ? 'u/' + opts.alias : 'this user') + '</h3>' +
+      '<p class="muted">They will never access SECRET again from the banned account, IP and device. ' +
+      'You can undo this anytime from the Banned users list.</p>' +
+      '<label for="banReason">Reason</label>' +
+      '<input type="text" id="banReason" maxlength="300" placeholder="Spam, harassment, doxxing…">' +
+      '<label class="check-row"><input type="checkbox" id="banDevice" checked' + (deviceKnown ? '' : ' disabled') + '>' +
+      '<span><b>Device ban</b><small>' + (deviceKnown
+        ? 'This phone/computer can never open SECRET again, even as a new guest.'
+        : 'Device unknown (old post, no fingerprint yet) — not possible for this one.') + '</small></span></label>' +
+      '<label class="check-row"><input type="checkbox" id="banIp" checked' + (ipKnown ? '' : ' disabled') + '>' +
+      '<span><b>IP ban</b><small>' + (ipKnown
+        ? 'This internet connection is blocked. ⚠️ Mobile networks share IPs (CGNAT) — this may also block other people on the same carrier. Uncheck if unsure.'
+        : 'IP unknown (old post) — not possible for this one.') + '</small></span></label>' +
+      '<label class="check-row"><input type="checkbox" id="banGuest" checked>' +
+      '<span><b>Account ban</b><small>This guest identity (and its guest code) is blocked forever.</small></span></label>' +
+      (opts.canDelete
+        ? '<label class="check-row"><input type="checkbox" id="banDelete">' +
+          '<span><b>Also delete this ' + esc(opts.deleteLabel || 'post') + '</b><small>Removes the reported content for everyone.</small></span></label>'
+        : '') +
+      '<div class="modal-actions"><button class="btn" data-m="cancel">Cancel</button>' +
+      '<button class="btn btn-danger" data-m="ok">Ban user</button></div></div></div>';
+    const done = (v) => { wrap.innerHTML = ''; resolve(v); };
+    wrap.querySelector('[data-m=cancel]').onclick = () => done(null);
+    wrap.querySelector('.modal-bg').onclick = (e) => { if (e.target.classList.contains('modal-bg')) done(null); };
+    wrap.querySelector('[data-m=ok]').onclick = () => {
+      const scopes = {
+        device: document.getElementById('banDevice').checked,
+        ip: document.getElementById('banIp').checked,
+        guest: document.getElementById('banGuest').checked
+      };
+      if (!scopes.device && !scopes.ip && !scopes.guest) { toast('Choose at least one ban type.', true); return; }
+      const del = document.getElementById('banDelete');
+      done({ reason: document.getElementById('banReason').value.trim(), scopes,
+        deletePost: !!(del && del.checked) });
+    };
+  });
+}
+async function viewReports() {
+  const seq = ++renderSeq;
+  $app.innerHTML = '<h2 class="section-title">Reports</h2><div id="reportsBody">' + skeleton() + '</div>';
+  try {
+    const d = await api('/admin/reports');
+    if (seq !== renderSeq) return;
+    document.getElementById('reportsBody').innerHTML =
+      '<p class="muted">' + d.openReports + ' open report' + (d.openReports === 1 ? '' : 's') +
+      ' on ' + d.groups.length + ' item' + (d.groups.length === 1 ? '' : 's') +
+      '. Only you, ' + authorHtml({ authorIsAdmin: true }) + ', can see this page.</p>' +
+      (d.groups.length ? d.groups.map(reportGroupHtml).join('')
+        : emptyState('✓', 'No open reports', 'The community is behaving. New reports will appear here with the reason and who reported.', '')) +
+      '<h3 class="admin-head">Banned users</h3>' + bansHtml(d.bans);
+  } catch (e) {
+    if (seq !== renderSeq) return;
+    document.getElementById('reportsBody').innerHTML =
+      '<div class="panel"><h3>Admin only</h3><p class="muted">Reports are visible only after claiming admin with the setup code.</p>' +
+      '<p><a class="btn btn-primary" href="#/admin">Claim admin</a></p>' +
+      '<p class="small muted">' + esc(e.message) + '</p></div>';
+  }
+}
+
 async function viewAdmin() {
   const seq = ++renderSeq;
   $app.innerHTML = '<h2 class="section-title">Admin</h2><div id="adminBody">' + skeleton() + '</div>';
@@ -768,7 +985,10 @@ async function viewAdmin() {
       '<div class="stats">' + stat('Guests', s.guests) + stat('Active today', s.activeDay) + stat('Active this week', s.activeWeek) +
       stat('Posts', s.posts) + stat('Pending posts', s.pendingPosts) + stat('Comments', s.comments) +
       stat('Votes', s.votes) + stat('Polls', s.polls) + stat('Pending reports', s.pendingReports) +
+      stat('Banned', s.banned || 0) +
       stat('Removed content', s.removed) + stat('Suspended guests', s.suspended) + '</div>' +
+      '<p class="admin-identity">' + authorHtml({ authorIsAdmin: true }) +
+      ' <span class="muted small">— admin power active: <a href="#/reports">open the Reports panel</a> to ban users and delete reported posts.</span></p>' +
       '<h3>Held for review (' + d.pending.length + ')</h3>' +
       (d.pending.length ? d.pending.map((p) => '<div class="card admin-card"><b>' + esc(p.title) + '</b> <span class="pill">' + esc(p.publicId) + '</span> <span class="pill">s/' + esc(communityName(p.category)) + '</span>' +
         '<p class="body-text">' + esc(p.body.slice(0, 300)) + '</p><p class="small flag-note">' + esc(p.flagReason || '') + '</p>' +
@@ -779,28 +999,35 @@ async function viewAdmin() {
         '<div class="list-row"><span>' + esc(c.body.slice(0, 160)) + ' <span class="muted small">' + esc(c.flagReason || '') + '</span></span><span>' +
         '<button class="btn btn-primary btn-sm" data-act="admin" data-action="approveComment" data-comment="' + esc(c.id) + '">Approve</button> ' +
         '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removeComment" data-comment="' + esc(c.id) + '">Remove</button></span></div>').join('') : '') +
-      '<h3 class="admin-head">Reports queue (' + d.reports.length + ')</h3>' +
-      (d.reports.length ? d.reports.map((r) => '<div class="list-row"><span><b>' + esc(r.targetType) + '</b> — ' + esc(r.reason) +
-        '<br><span class="muted small">' + esc(r.target ? (r.target.title || r.target.body || '') : '(target gone)') + ' · ' + timeAgo(r.createdAt) + '</span></span><span>' +
-        '<button class="btn btn-danger btn-sm" data-act="admin-report" data-id="' + esc(r.id) + '" data-remove="1">Remove content</button> ' +
-        '<button class="btn btn-ghost btn-sm" data-act="admin-report" data-id="' + esc(r.id) + '">Dismiss</button></span></div>').join('')
-        : '<p class="muted">No pending reports.</p>') +
+      '<h3 class="admin-head">🚩 Reports (' + d.reports.length + ' open)</h3>' +
+      ((d.reportGroups && d.reportGroups.length) ? d.reportGroups.map(reportGroupHtml).join('')
+        : '<p class="muted">No pending reports. When someone reports a post or comment, it appears here with the reason — delete the content or ban the author (account + IP + device) right from the report.</p>') +
+      '<h3 class="admin-head">Banned users</h3>' + bansHtml(d.bans) +
       '<h3 class="admin-head">Recent posts</h3>' +
       (d.recentPosts.length ? d.recentPosts.map((p) => '<div class="list-row"><span><a href="#/post/' + esc(p.publicId) + '">' + esc(p.title) + '</a> ' +
         '<span class="pill">' + esc(p.status) + '</span> <span class="muted small">s/' + esc(communityName(p.category)) + ' · score ' + (p.score || 0) + ' · ' + timeAgo(p.createdAt) + '</span></span><span>' +
         (p.status === 'removed'
           ? '<button class="btn btn-ghost btn-sm" data-act="admin" data-action="restorePost" data-public="' + esc(p.publicId) + '">Restore</button>'
-          : '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removePost" data-public="' + esc(p.publicId) + '">Remove</button>') + '</span></div>').join('')
+          : '<button class="btn btn-danger btn-sm" data-act="admin" data-action="removePost" data-public="' + esc(p.publicId) + '">Remove</button>') +
+        (p.authorIsAdmin ? ' ' + ADMIN_BADGE
+          : ' <button class="btn btn-danger btn-sm" data-act="ban-open" data-public="' + esc(p.publicId) + '" data-alias="' + esc(p.alias) + '">🚫 Ban</button>') +
+        '</span></div>').join('')
         : '<p class="muted">No posts yet.</p>') +
       '<h3 class="admin-head">Polls</h3>' +
       (d.polls.length ? d.polls.map((p) => '<div class="list-row"><span>' + esc(p.question) + ' <span class="muted small">' + p.totalVotes + ' votes</span></span>' +
         '<button class="btn btn-danger btn-sm" data-act="admin" data-action="deletePoll" data-poll="' + esc(p.id) + '">Delete</button></div>').join('')
         : '<p class="muted">No polls yet.</p>') +
       '<h3 class="admin-head">Guests</h3>' +
-      (d.guests.length ? d.guests.map((g) => '<div class="list-row"><span>Guest <code>' + esc(g.ref) + '</code> <span class="muted small">' +
-        g.posts + ' posts · ' + g.comments + ' comments · joined ' + timeAgo(g.createdAt) + (g.suspended ? ' · SUSPENDED' : '') + '</span></span>' +
-        '<button class="btn ' + (g.suspended ? 'btn-ghost' : 'btn-danger') + ' btn-sm" data-act="admin" data-action="' + (g.suspended ? 'unsuspendGuest' : 'suspendGuest') + '" data-guest="' + esc(g.ref) + '">' +
-        (g.suspended ? 'Unsuspend' : 'Suspend') + '</button></div>').join('') : '<p class="muted">No guests yet.</p>') +
+      (d.guests.length ? d.guests.map((g) => '<div class="list-row"><span>' +
+        (g.isAdmin ? authorHtml({ authorIsAdmin: true }) : 'Guest <code>' + esc(g.ref) + '</code>') +
+        ' <span class="muted small">' +
+        g.posts + ' posts · ' + g.comments + ' comments · joined ' + timeAgo(g.createdAt) +
+        (g.suspended ? ' · SUSPENDED' : '') + (g.banned ? ' · BANNED' : '') + '</span></span><span>' +
+        (g.isAdmin ? '<span class="pill pill-gold">Admin</span>'
+          : '<button class="btn ' + (g.suspended ? 'btn-ghost' : 'btn-danger') + ' btn-sm" data-act="admin" data-action="' + (g.suspended ? 'unsuspendGuest' : 'suspendGuest') + '" data-guest="' + esc(g.ref) + '">' +
+            (g.suspended ? 'Unsuspend' : 'Suspend') + '</button> ' +
+            (g.banned ? '' : '<button class="btn btn-danger btn-sm" data-act="ban-open" data-guest="' + esc(g.ref) + '" data-alias="' + esc(g.alias || '') + '">🚫 Ban</button>')) +
+        '</span></div>').join('') : '<p class="muted">No guests yet.</p>') +
       '<h3 class="admin-head">Appeals (' + d.appeals.length + ')</h3>' +
       (d.appeals.length ? d.appeals.map((a) => '<div class="list-row"><span>' + esc(a.message) + ' <span class="muted small">guest ' + esc(a.guestRef) + '</span></span><span>' +
         '<button class="btn btn-primary btn-sm" data-act="admin-appeal" data-id="' + esc(a.id) + '" data-approve="1">Approve</button> ' +
@@ -840,6 +1067,8 @@ const STATIC_PAGES = {
     'Each post shows only a random alias — never your guest ID or code. Communities you join are remembered only in your own browser.</p>' +
     '<h2>Your guest code</h2><p>The code in Settings restores your identity on another device. Anyone holding it can act as your guest, so keep it private. Only its hash is stored on the server.</p>' +
     '<h2>Moderation</h2><p>Posts containing phone numbers, emails or contact handles are held for review. Moderators can remove content and suspend guest identities; a privacy-conscious log records moderation actions.</p>' +
+    '<h2>Ban enforcement</h2><p>To keep banned users out, SECRET stores a one-way hash of your IP address (never the raw IP) and a hashed device fingerprint (a SHA-256 hash computed in your browser from device signals). ' +
+    'These hashes are used only to enforce bans and admin security — never to identify or track you, and they are never shown to other users.</p>' +
     '<h2>What we never do</h2><p>No fake posts, no fake vote counts, no selling personal data, and no identifying or tracking other people.</p>'],
   terms: ['Terms of Service', '<p>By using SECRET you agree to these terms. SECRET is recommended for users aged 18+.</p>' +
     '<h2>Your content</h2><p>You are responsible for what you post. Do not post illegal content, threats, harassment, doxxing, impersonation, or non-consensual intimate material. ' +
@@ -852,7 +1081,8 @@ const STATIC_PAGES = {
     '<h2>No spam or fakes</h2><p>No spam, scams, duplicate posting, impersonation, vote manipulation, or fake engagement. The AI Post Helper is labeled and never poses as a person.</p>' +
     '<h2>If you are struggling</h2><p>You matter. If you might harm yourself, contact local emergency services (999 in Bangladesh) or a trusted person now. ' +
     'Kaan Pete Roi (Bangladesh) offers emotional support: 09612-119911. Reporting a post that worries you helps moderators respond supportively.</p>' +
-    '<h2>Reporting</h2><p>Use Report on any post or comment, and Block to hide an alias from your feed. Moderators review the queue and can remove content or suspend guests; appeals are available in your profile.</p>']
+    '<h2>Reporting</h2><p>Use Report on any post or comment, and Block to hide an alias from your feed. The admin (SECRETADMIN, golden badge) reviews reports and can delete content or ban a user by account, IP and device. ' +
+    'Banned users lose access to SECRET permanently unless the admin lifts the ban.</p>']
 };
 function viewStatic(key) {
   const page = STATIC_PAGES[key];
@@ -932,7 +1162,7 @@ document.addEventListener('click', async (e) => {
       if (!await confirmModal('Block this alias?', 'Their posts and comments will be hidden from you.', 'Block')) return;
       const base = act === 'block-post' ? '/posts/' : '/comments/';
       const r = await api(base + el.dataset.id + '/block', { method: 'POST', body: {} });
-      toast('Blocked u/' + r.alias + '.'); refresh();
+      toast('Blocked ' + (r.alias === 'SECRETADMIN' ? 'SECRETADMIN' : 'u/' + r.alias) + '.'); refresh();
     } else if (act === 'reply-toggle') {
       const form = el.closest('.comment-main').querySelector('.reply-form');
       form.hidden = !form.hidden;
@@ -986,6 +1216,37 @@ document.addEventListener('click', async (e) => {
     } else if (act === 'admin-appeal') {
       await api('/admin/action', { method: 'POST', body: { action: 'resolveAppeal', appealId: el.dataset.id, approve: !!el.dataset.approve } });
       toast('Appeal resolved.'); route();
+    } else if (act === 'ban-open') {
+      const choice = await banDialog({ alias: el.dataset.alias, hasIp: el.dataset.hasIp,
+        hasDevice: el.dataset.hasDevice,
+        canDelete: !!(el.dataset.public || el.dataset.comment),
+        deleteLabel: el.dataset.comment ? 'comment' : 'post' });
+      if (!choice) return;
+      const r = await api('/admin/ban', { method: 'POST', body: {
+        postId: el.dataset.public || undefined, commentId: el.dataset.comment || undefined,
+        guestRef: el.dataset.guest || undefined,
+        reason: choice.reason, scopes: choice.scopes, deletePost: choice.deletePost } });
+      const applied = [r.scopes.guest && 'account', r.scopes.ip && 'IP', r.scopes.device && 'device']
+        .filter(Boolean).join(' + ');
+      toast('🚫 Banned (' + applied + ')' + (r.deleted ? ' and content deleted' : '') + '. They cannot access SECRET again.');
+      (r.warnings || []).forEach((w) => toast(w, true));
+      await loadBoot(); route();
+    } else if (act === 'unban') {
+      if (!await confirmModal('Unban this user?', 'Their account, IP and device will be able to access SECRET again.', 'Unban')) return;
+      await api('/admin/unban', { method: 'POST', body: { banId: el.dataset.id } });
+      toast('Unbanned. Access restored.'); await loadBoot(); route();
+    } else if (act === 'dismiss-reports') {
+      await api('/admin/action', { method: 'POST', body: { action: 'dismissReports',
+        publicId: el.dataset.public, commentId: el.dataset.comment, targetId: el.dataset.target } });
+      toast('Reports dismissed.'); await loadBoot(); route();
+    } else if (act === 'admin-delete-target') {
+      const isComment = !!el.dataset.comment;
+      if (!await confirmModal('Delete this ' + (isComment ? 'comment' : 'post') + '?',
+        'It will be removed for everyone. The reports on it stay open until you dismiss or ban.', 'Delete')) return;
+      await api('/admin/action', { method: 'POST', body: {
+        action: isComment ? 'removeComment' : 'removePost',
+        publicId: el.dataset.public, commentId: el.dataset.comment } });
+      toast('Deleted.'); await loadBoot(); route();
     }
   } catch (err) { toast(err.message, true); }
 });
@@ -1009,7 +1270,9 @@ document.addEventListener('submit', async (e) => {
         ? await api('/posts/' + editId, { method: 'PATCH', body: payload })
         : await api('/posts', { method: 'POST', body: payload });
       if (r.support) toast(r.support);
-      toast(r.held ? 'Held for review: it contains contact details. It will appear after moderator approval.' : 'Posted anonymously as u/' + r.post.alias + ' in s/' + communityName(r.post.category) + '.');
+      toast(r.held ? 'Held for review: it contains contact details. It will appear after moderator approval.'
+        : r.post.authorIsAdmin ? 'Posted as SECRETADMIN in s/' + communityName(r.post.category) + '.'
+        : 'Posted anonymously as u/' + r.post.alias + ' in s/' + communityName(r.post.category) + '.');
       await loadBoot();
       location.hash = '#/post/' + r.post.publicId;
     } else if (form.id === 'commentForm') {
@@ -1039,7 +1302,7 @@ document.addEventListener('submit', async (e) => {
       toast('Appeal submitted.'); route();
     } else if (form.id === 'claimForm') {
       await api('/admin/claim', { method: 'POST', body: { code: document.getElementById('claimCode').value } });
-      await loadBoot(); toast('Admin claimed. This guest is now the admin.'); route();
+      await loadBoot(); toast('Admin claimed. You are now SECRETADMIN — Reports panel and ban power are unlocked.'); route();
     } else if (form.id === 'addCatForm') {
       await api('/admin/action', { method: 'POST', body: { action: 'addCategory', name: document.getElementById('newCat').value } });
       await loadBoot(); toast('Community added.'); route();
@@ -1061,7 +1324,8 @@ function route() {
   const params = new URLSearchParams(queryPart || '');
   const seg = pathPart.split('/').filter(Boolean);
   const navKey = seg[0] === 'popular' || seg[0] === 'trending' ? 'popular' : seg[0] === 'polls' ? 'polls'
-    : seg[0] === 'ai' ? 'ai' : seg[0] === 'profile' ? 'profile' : seg[0] === 'notifications' ? 'notifications' : 'home';
+    : seg[0] === 'ai' ? 'ai' : seg[0] === 'profile' ? 'profile' : seg[0] === 'notifications' ? 'notifications'
+    : seg[0] === 'reports' ? 'reports' : seg[0] === 'admin' ? 'admin' : 'home';
   document.querySelectorAll('[data-nav]').forEach((a) => a.classList.toggle('active', a.dataset.nav === navKey));
   window.scrollTo(0, 0);
   if (!seg.length) {
@@ -1084,13 +1348,19 @@ function route() {
   else if (seg[0] === 'notifications') viewNotifications();
   else if (seg[0] === 'settings') viewSettings();
   else if (seg[0] === 'admin') viewAdmin();
+  else if (seg[0] === 'reports') viewReports();
   else if (seg[0] === 'ai') viewAI();
   else if (STATIC_PAGES[seg[0]]) viewStatic(seg[0]);
   else $app.innerHTML = emptyState('§', 'Page not found', 'That corner of SECRET does not exist.', '<p><a class="btn" href="#/">Back home</a></p>');
 }
 window.addEventListener('hashchange', route);
 (async function init() {
-  try { await ensureGuest(); } catch (e) { toast('Could not create your guest identity: ' + e.message, true); }
+  try { await computeDeviceId(); } catch (e) { /* fingerprint is best-effort */ }
+  try { await ensureGuest(); } catch (e) {
+    if (!e.banned) toast('Could not create your guest identity: ' + e.message, true);
+  }
+  if (bannedShown) return;
   await loadBoot();
+  if (bannedShown) return;
   route();
 })();
