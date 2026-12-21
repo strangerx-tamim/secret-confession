@@ -133,6 +133,35 @@ function renderRails() {
   }
 }
 
+/* Emoji reactions (stored values kept compatible with legacy data;
+   'Love' is displayed as the neutral 'Like'). One per guest, changeable. */
+const REACTION_UI = [
+  ['Love', '❤️', 'Like'], ['Funny', '😂', 'Funny'], ['Sad', '😢', 'Sad'],
+  ['Angry', '😡', 'Angry'], ['Shocked', '😮', 'Shocked'], ['Relatable', '🤝', 'Relatable']
+];
+function reactionRow(item, kind, id) {
+  const counts = item.reactions || {};
+  return '<div class="reactions" role="group" aria-label="Reactions">' + REACTION_UI.map(([type, emoji, label]) => {
+    const n = counts[type] || 0;
+    const active = item.myReaction === type;
+    return '<button class="react-btn' + (active ? ' active' : '') + '" data-act="react-' + kind + '" data-id="' + esc(id) +
+      '" data-type="' + type + '" aria-pressed="' + active + '" aria-label="' + label + (n ? ' (' + n + ')' : '') +
+      '" title="' + label + '"><span class="react-emoji">' + emoji + '</span>' +
+      (n ? '<span class="react-count">' + n + '</span>' : '') + '</button>';
+  }).join('') + '</div>';
+}
+function paintReactions(rowEl, reactions, myReaction) {
+  if (!rowEl) return;
+  rowEl.querySelectorAll('.react-btn').forEach((b) => {
+    const type = b.dataset.type;
+    const n = (reactions && reactions[type]) || 0;
+    const meta = REACTION_UI.find(([t]) => t === type);
+    b.classList.toggle('active', myReaction === type);
+    b.setAttribute('aria-pressed', String(myReaction === type));
+    b.innerHTML = '<span class="react-emoji">' + meta[1] + '</span>' +
+      (n ? '<span class="react-count">' + n + '</span>' : '');
+  });
+}
 function voteCol(p) {
   return '<div class="vote-col">' +
     '<button class="vote-btn up' + (p.myVote === 1 ? ' active' : '') + '" data-act="vote-post" data-id="' + esc(p.publicId) + '" data-dir="1" aria-label="Upvote">▲</button>' +
@@ -154,6 +183,7 @@ function postCard(p, rank) {
     (p.image ? '<img class="post-img" alt="Post image" loading="lazy" src="' + esc(p.image) + '">' : '') +
     (p.flagReason ? '<p class="small flag-note">' + esc(p.flagReason) + '</p>' : '') +
     (p.tags && p.tags.length ? '<div class="tags">' + p.tags.map((t) => '<a class="tagchip" href="#/search?q=' + encodeURIComponent(t) + '">#' + esc(t) + '</a>').join('') + '</div>' : '') +
+    reactionRow(p, 'post', p.publicId) +
     '<div class="card-actions">' +
     '<a class="link-btn" href="#/post/' + esc(p.publicId) + '">💬 ' + p.commentsCount + ' Comments</a>' +
     '<button class="link-btn" data-act="share" data-id="' + esc(p.publicId) + '">↗ Share</button>' +
@@ -377,7 +407,8 @@ function commentHtml(c, postId) {
     '<button class="link-btn" data-act="reply-toggle" data-id="' + esc(c.id) + '">↩ Reply</button>' +
     (c.isMine ? '<button class="link-btn" data-act="delete-comment" data-id="' + esc(c.id) + '">🗑 Delete</button>'
       : '<button class="link-btn" data-act="report-comment" data-id="' + esc(c.id) + '">🚩 Report</button><button class="link-btn" data-act="block-comment" data-id="' + esc(c.id) + '">⛔ Block</button>') +
-    '</div><form class="reply-form" data-parent="' + esc(c.id) + '" hidden>' +
+    '</div>' + reactionRow(c, 'comment', c.id) +
+    '<form class="reply-form" data-parent="' + esc(c.id) + '" hidden>' +
     '<textarea maxlength="2000" placeholder="Add your reply…" required class="reply-box"></textarea>' +
     '<p><button class="btn btn-primary btn-sm" type="submit">Comment</button></p></form></div></div>' +
     (c.replies && c.replies.length ? '<div class="replies">' + c.replies.map((r) => commentHtml(r, postId)).join('') + '</div>' : '');
@@ -643,6 +674,20 @@ document.addEventListener('click', async (e) => {
       const next = current && Number(current.dataset.dir) === dir ? 0 : dir;
       const r = await api('/comments/' + el.dataset.id + '/vote', { method: 'POST', body: { dir: next } });
       paintVote(wrap, r.score, r.myVote);
+    } else if (act === 'react-post') {
+      const row = el.closest('.reactions');
+      const next = el.classList.contains('active') ? null : el.dataset.type;
+      const r = await api('/posts/' + el.dataset.id + '/react', { method: 'POST', body: { type: next } });
+      paintReactions(row, r.post.reactions, r.post.myReaction);
+      const scoreEl = el.closest('.post-card').querySelector('.vote-score');
+      if (scoreEl) scoreEl.textContent = r.post.score;
+    } else if (act === 'react-comment') {
+      const row = el.closest('.reactions');
+      const next = el.classList.contains('active') ? null : el.dataset.type;
+      const r = await api('/comments/' + el.dataset.id + '/react', { method: 'POST', body: { type: next } });
+      paintReactions(row, r.comment.reactions, r.comment.myReaction);
+      const scoreEl = el.closest('.comment-main').querySelector('.comment-votes .vote-score');
+      if (scoreEl) scoreEl.textContent = r.comment.score;
     } else if (act === 'save') {
       const r = await api('/posts/' + el.dataset.id + '/save', { method: 'POST', body: {} });
       el.textContent = r.saved ? '🔖 Saved' : '🔖 Save';
