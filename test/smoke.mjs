@@ -50,13 +50,13 @@ try {
   check('guest restore invalid code rejected', r.status === 401, r.data);
 
   r = await call('GET', '/api/bootstrap', A);
-  check('bootstrap 11 categories', r.data.categories.length === 11, r.data.categories);
+  check('bootstrap 12 communities incl Bangladesh', r.data.categories.length === 12 && r.data.categories.includes('Bangladesh'), r.data.categories);
 
-  r = await call('POST', '/api/confessions', A, { title: 'Campus crush confession', body: 'I have liked someone in my class for two years and never told anyone.', category: 'Crush', mood: 'Nervous', tags: ['campus'] });
+  r = await call('POST', '/api/confessions', A, { title: 'Campus discussion post', body: 'I have studied in this class for two years and never shared my notes.', category: 'Crush', mood: 'Discussion', tags: ['campus'] });
   const post = r.data.post;
-  check('confession publish + public ID + alias', r.status === 201 && /^S-[0-9A-F]{6}$/.test(post.publicId) && !!post.alias, r.data);
+  check('post publish + public ID + alias', r.status === 201 && /^S-[0-9A-F]{6}$/.test(post.publicId) && !!post.alias, r.data);
   check('post view hides guest identity', !JSON.stringify(post).includes(A.guestId) && !('guestId' in post), post);
-  r = await call('POST', '/api/confessions', A, { title: 'Campus crush confession', body: 'I have liked someone in my class for two years and never told anyone.', category: 'Crush' });
+  r = await call('POST', '/api/confessions', A, { title: 'Campus discussion post', body: 'I have studied in this class for two years and never shared my notes.', category: 'Crush' });
   check('duplicate post blocked', r.status === 409, r.data);
   r = await call('GET', '/api/feed?category=Crush', B);
   check('feed contains post', r.data.posts.some((p) => p.publicId === post.publicId), r.data);
@@ -66,6 +66,28 @@ try {
   r = await call('POST', '/api/confessions/' + post.publicId + '/react', B, { type: 'Sad' });
   check('reaction change, no duplicate', r.data.post.reactions.Love === 0 && r.data.post.reactions.Sad === 1 && r.data.post.reactionsTotal === 1, r.data.post);
 
+  // Voting: legacy reaction total (1) seeds the score.
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: 1 });
+  check('upvote adds to score + myVote', r.data.score === 2 && r.data.myVote === 1, r.data);
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: 1 });
+  check('repeat upvote one-per-guest no double count', r.data.score === 2 && r.data.myVote === 1, r.data);
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: -1 });
+  check('change to downvote', r.data.score === 0 && r.data.myVote === -1, r.data);
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: 0 });
+  check('toggle vote off', r.data.score === 1 && r.data.myVote === 0, r.data);
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', A, { dir: 1 });
+  check('second guest vote counts separately', r.data.score === 2 && r.data.myVote === 1, r.data);
+  r = await call('POST', '/api/posts/' + post.publicId + '/vote', B, { dir: 5 });
+  check('invalid vote dir rejected', r.status === 400, r.data);
+  r = await call('GET', '/api/feed?filter=top', B);
+  check('feed carries score + myVote', r.data.posts[0].score === 2 && r.data.posts[0].myVote === 0, r.data.posts[0]);
+  for (const f of ['hot', 'new', 'top', 'rising']) {
+    r = await call('GET', '/api/feed?filter=' + f, B);
+    check('feed sort ' + f, r.status === 200 && r.data.posts.length >= 1, r.data);
+  }
+  r = await call('POST', '/api/posts', B, { title: 'Dhaka traffic discussion', body: 'What is the best way to cross the city during rush hour?', category: 'Bangladesh', mood: 'Question' });
+  check('post in new s/Bangladesh community', r.status === 201 && r.data.post.category === 'Bangladesh', r.data);
+
   r = await call('POST', '/api/comments', B, { postId: post.publicId, body: 'You are brave for saying this.' });
   const comment = r.data.comment;
   check('anonymous comment', r.status === 201 && !!comment.alias, r.data);
@@ -74,9 +96,15 @@ try {
   r = await call('GET', '/api/post/' + post.publicId, B);
   check('post detail nests replies', r.data.comments.length === 1 && r.data.comments[0].replies.length === 1, r.data.comments);
   r = await call('POST', '/api/comments/' + comment.id + '/react', A, { type: 'Love' });
-  check('comment reaction', r.data.comment.reactions.Love === 1, r.data);
+  check('comment legacy reaction seeds score', r.data.comment.reactions.Love === 1 && r.data.comment.score === 1, r.data);
+  r = await call('POST', '/api/comments/' + comment.id + '/vote', A, { dir: 1 });
+  check('comment upvote', r.data.score === 2 && r.data.myVote === 1, r.data);
+  r = await call('POST', '/api/comments/' + comment.id + '/vote', A, { dir: -1 });
+  check('comment change to downvote', r.data.score === 0 && r.data.myVote === -1, r.data);
+  r = await call('POST', '/api/comments/' + comment.id + '/vote', A, { dir: 0 });
+  check('comment toggle vote off', r.data.score === 1 && r.data.myVote === 0, r.data);
 
-  r = await call('POST', '/api/polls', A, { question: 'Should I tell my crush?', options: ['Yes, tell them', 'Wait a bit'], category: 'love', expiryDays: 3 });
+  r = await call('POST', '/api/polls', A, { question: 'Best study time?', options: ['Morning', 'Night'], expiryDays: 3 });
   const poll = r.data.poll;
   check('poll create with options', r.status === 201 && poll.options.length === 2, r.data);
   r = await call('POST', '/api/polls/' + poll.id + '/vote', B, { optionId: poll.options[0].id });
@@ -85,7 +113,7 @@ try {
   check('duplicate vote blocked', r.status === 409, r.data);
 
   r = await call('GET', '/api/search?q=campus', B);
-  check('search finds confession by tag/text', r.data.posts.some((p) => p.publicId === post.publicId), r.data);
+  check('search finds post by tag/text', r.data.posts.some((p) => p.publicId === post.publicId), r.data);
   r = await call('GET', '/api/feed?filter=trending', B);
   check('trending feed works', r.status === 200 && r.data.posts.length >= 1, r.data);
 
@@ -163,10 +191,10 @@ try {
     check('admin guest list has refs', false);
   }
 
-  r = await call('PATCH', '/api/confessions/' + post.publicId, A, { title: 'Campus crush confession (updated)' });
-  check('edit own confession', r.data.post.title.includes('updated'), r.data);
+  r = await call('PATCH', '/api/confessions/' + post.publicId, A, { title: 'Campus discussion post (updated)' });
+  check('edit own post', r.data.post.title.includes('updated'), r.data);
   r = await call('DELETE', '/api/confessions/' + post.publicId, C);
-  check('non-admin cannot delete others confession', r.status === 403, r.data);
+  check('non-admin cannot delete others post', r.status === 403, r.data);
 } catch (e) {
   fail++; console.log('FAIL harness error', e.message);
 } finally {
