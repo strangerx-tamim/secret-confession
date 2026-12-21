@@ -208,18 +208,68 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
 .tagchip{font-size:12px;font-weight:700;color:var(--muted);background:var(--surface-2);padding:3px 10px;border-radius:999px}
 .tagchip:hover{color:var(--accent);text-decoration:none}
 .card-actions{display:flex;align-items:center;gap:2px;flex-wrap:wrap;margin-top:8px}
-.reactions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
-.react-btn{
-  display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:5px 11px;
-  border:1px solid var(--border);border-radius:999px;background:var(--surface-2);
-  color:var(--muted);cursor:pointer;font:inherit;font-size:13px;font-weight:800;line-height:1;
+/* Facebook-style reactions */
+.react-summary{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  margin-top:12px;padding:7px 2px;border-top:1px solid var(--border-soft);
+  font-size:13px;color:var(--muted);
 }
-.react-btn:hover{border-color:var(--muted);color:var(--text)}
-.react-btn.active{background:var(--accent-soft);border-color:var(--accent);color:var(--accent-hover)}
-.react-emoji{font-size:16px;line-height:1}
-.comment-main .reactions{margin-top:6px}
-.comment-main .react-btn{min-height:30px;padding:4px 9px;font-size:12px}
-.comment-main .react-emoji{font-size:14px}
+.rx-summary-left{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.rx-circles{display:inline-flex}
+.rx-circle{
+  width:19px;height:19px;border-radius:50%;background:var(--surface-2);
+  border:1.5px solid var(--surface);display:inline-flex;align-items:center;justify-content:center;
+  font-size:12px;line-height:1;margin-left:-5px;position:relative;
+}
+.rx-circle:first-child{margin-left:0}
+.rx-total{white-space:nowrap}
+.rx-comments{white-space:nowrap}
+.react-wrap{display:inline-flex}
+.like-btn{
+  border:none;background:transparent;cursor:pointer;color:var(--muted);
+  font:inherit;font-size:13px;font-weight:800;padding:8px 14px;border-radius:8px;
+  display:inline-flex;align-items:center;gap:7px;min-height:38px;
+  -webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:manipulation;
+}
+.like-btn:hover{background:var(--surface-2)}
+.like-btn .like-emoji{font-size:17px;line-height:1}
+.like-btn.reacted .like-emoji{animation:rx-pop .35s ease}
+@keyframes rx-pop{0%{transform:scale(.6)}55%{transform:scale(1.35)}100%{transform:scale(1)}}
+.comment-main .react-summary{margin-top:6px;padding:4px 2px;font-size:12px;border-top:none}
+.comment-main .rx-circle{width:16px;height:16px;font-size:10px}
+.comment-main .like-btn{font-size:12px;padding:6px 10px;min-height:32px}
+.comment-main .like-btn .like-emoji{font-size:14px}
+.rx-picker{
+  position:fixed;z-index:1200;display:none;align-items:center;gap:2px;
+  background:var(--surface-2);border:1px solid var(--border);border-radius:999px;
+  padding:6px 8px;box-shadow:0 10px 32px rgba(0,0,0,.55);
+}
+.rx-picker.open{display:flex}
+.rx-pick{
+  position:relative;border:none;background:transparent;cursor:pointer;border-radius:50%;
+  width:42px;height:42px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  animation:rx-rise .28s cubic-bezier(.2,1.4,.4,1) both;
+}
+@keyframes rx-rise{from{opacity:0;transform:translateY(14px) scale(.5)}to{opacity:1;transform:none}}
+.rx-pick-emoji{font-size:30px;line-height:1;transition:transform .15s ease;display:block}
+.rx-pick:hover .rx-pick-emoji,.rx-pick:focus-visible .rx-pick-emoji,.rx-pick.hot .rx-pick-emoji{transform:scale(1.45) translateY(-5px)}
+.rx-pick.current{background:var(--accent-soft)}
+.rx-tip{
+  position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);
+  background:rgba(0,0,0,.82);color:#fff;font-size:11px;font-weight:700;line-height:1;
+  padding:4px 8px;border-radius:999px;white-space:nowrap;opacity:0;pointer-events:none;
+  transition:opacity .12s ease;
+}
+.rx-pick:hover .rx-tip,.rx-pick:focus-visible .rx-tip,.rx-pick.hot .rx-tip{opacity:1}
+@media(max-width:430px){
+  .rx-pick{width:40px;height:40px}
+  .rx-pick-emoji{font-size:28px}
+  .like-btn{padding:9px 11px}
+}
+@media(prefers-reduced-motion:reduce){
+  .rx-pick,.like-btn.reacted .like-emoji{animation:none}
+  .rx-pick-emoji{transition:none}
+}
 .link-btn{
   border:none;background:transparent;cursor:pointer;color:var(--muted);
   font:inherit;font-size:12.5px;font-weight:800;padding:7px 10px;border-radius:999px;
@@ -358,8 +408,6 @@ input[type=checkbox]{width:auto;accent-color:var(--accent)}
   .vote-col{width:36px}
   .vote-btn{width:36px;height:32px}
   .link-btn{padding:9px 9px}
-  .react-btn{min-height:38px;padding:6px 12px}
-  .comment-main .react-btn{min-height:34px}
   .card{padding:14px}
   .post-card{padding-top:10px}
   .panel,.prose{padding:16px}

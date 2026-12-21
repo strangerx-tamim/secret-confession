@@ -133,35 +133,259 @@ function renderRails() {
   }
 }
 
-/* Emoji reactions (stored values kept compatible with legacy data;
-   'Love' is displayed as the neutral 'Like'). One per guest, changeable. */
+/* Facebook-style reactions: Like button in the action bar, hover/long-press
+   opens a floating picker (Like/Love/Haha/Wow/Sad/Angry/Care), summary row
+   above the action bar. Legacy stored values display-map onto this set. */
 const REACTION_UI = [
-  ['Love', '❤️', 'Like'], ['Funny', '😂', 'Funny'], ['Sad', '😢', 'Sad'],
-  ['Angry', '😡', 'Angry'], ['Shocked', '😮', 'Shocked'], ['Relatable', '🤝', 'Relatable']
+  ['Like', '👍', '#2D88FF'], ['Love', '❤️', '#F33E58'], ['Haha', '😂', '#F7B125'],
+  ['Wow', '😮', '#F7B125'], ['Sad', '😢', '#F7B125'], ['Angry', '😡', '#E9710F'],
+  ['Care', '🤗', '#F7B125']
 ];
-function reactionRow(item, kind, id) {
-  const counts = item.reactions || {};
-  return '<div class="reactions" role="group" aria-label="Reactions">' + REACTION_UI.map(([type, emoji, label]) => {
-    const n = counts[type] || 0;
-    const active = item.myReaction === type;
-    return '<button class="react-btn' + (active ? ' active' : '') + '" data-act="react-' + kind + '" data-id="' + esc(id) +
-      '" data-type="' + type + '" aria-pressed="' + active + '" aria-label="' + label + (n ? ' (' + n + ')' : '') +
-      '" title="' + label + '"><span class="react-emoji">' + emoji + '</span>' +
-      (n ? '<span class="react-count">' + n + '</span>' : '') + '</button>';
-  }).join('') + '</div>';
+const LEGACY_RX = { Funny: 'Haha', Shocked: 'Wow', Relatable: 'Care', Fire: 'Love' };
+const rxMeta = (type) => REACTION_UI.find(([t]) => t === type) || null;
+function normalizeRx(type) {
+  if (!type) return null;
+  if (rxMeta(type)) return type;
+  return LEGACY_RX[type] || null;
 }
-function paintReactions(rowEl, reactions, myReaction) {
-  if (!rowEl) return;
-  rowEl.querySelectorAll('.react-btn').forEach((b) => {
-    const type = b.dataset.type;
-    const n = (reactions && reactions[type]) || 0;
-    const meta = REACTION_UI.find(([t]) => t === type);
-    b.classList.toggle('active', myReaction === type);
-    b.setAttribute('aria-pressed', String(myReaction === type));
-    b.innerHTML = '<span class="react-emoji">' + meta[1] + '</span>' +
-      (n ? '<span class="react-count">' + n + '</span>' : '');
+function normalizeCounts(counts) {
+  const out = {}; for (const [t] of REACTION_UI) out[t] = 0;
+  for (const k of Object.keys(counts || {})) {
+    const t = normalizeRx(k);
+    if (t) out[t] += counts[k] || 0;
+  }
+  return out;
+}
+function rxSummaryHtml(counts, my, commentsCount) {
+  const total = REACTION_UI.reduce((s, [t]) => s + (counts[t] || 0), 0);
+  if (!total && !commentsCount) return '';
+  const top = REACTION_UI.filter(([t]) => counts[t] > 0)
+    .sort((a, b) => counts[b[0]] - counts[a[0]]).slice(0, 3);
+  const circles = top.map(([t, emoji], i) =>
+    '<span class="rx-circle" style="z-index:' + (3 - i) + '" title="' + t + ' ' + counts[t] + '">' + emoji + '</span>').join('');
+  let label = '';
+  if (total) {
+    if (my && total === 1) label = 'You';
+    else if (my) label = 'You and ' + (total - 1) + (total - 1 === 1 ? ' other' : ' others');
+    else label = String(total);
+  }
+  return '<div class="react-summary">' +
+    (total ? '<span class="rx-summary-left"><span class="rx-circles">' + circles + '</span><span class="rx-total">' + label + '</span></span>' : '<span></span>') +
+    (commentsCount ? '<span class="rx-comments">' + commentsCount + (commentsCount === 1 ? ' comment' : ' comments') + '</span>' : '') +
+    '</div>';
+}
+function likeBtnHtml(item, kind, id, commentsCount) {
+  const my = normalizeRx(item.myReaction);
+  const meta = my ? rxMeta(my) : null;
+  return '<span class="react-wrap" data-kind="' + kind + '" data-id="' + esc(id) + '"' +
+    ' data-my="' + (my || '') + '" data-comments="' + (commentsCount || 0) + '"' +
+    ' data-counts="' + esc(JSON.stringify(normalizeCounts(item.reactions))) + '">' +
+    '<button type="button" class="like-btn' + (meta ? ' reacted' : '') + '" data-act="like-' + kind + '" data-id="' + esc(id) + '"' +
+    (meta ? ' style="color:' + meta[2] + '"' : '') +
+    ' aria-haspopup="true" aria-expanded="false" aria-pressed="' + !!meta + '"' +
+    ' aria-label="' + (meta ? 'You reacted ' + meta[0] + '. Tap to remove, hold for more reactions' : 'Like. Hold for more reactions') + '">' +
+    '<span class="like-emoji">' + (meta ? meta[1] : '👍') + '</span>' +
+    '<span class="like-label">' + (meta ? meta[0] : 'Like') + '</span></button></span>';
+}
+/* Summary + button for a post/comment; state kept in dataset for repainting. */
+function reactionBlock(item, kind, id, commentsCount) {
+  return { summary: rxSummaryHtml(normalizeCounts(item.reactions), normalizeRx(item.myReaction), commentsCount || 0),
+    button: likeBtnHtml(item, kind, id, commentsCount) };
+}
+function paintReaction(wrap, counts, my) {
+  if (!wrap) return;
+  counts = normalizeCounts(counts); my = normalizeRx(my);
+  wrap.dataset.counts = JSON.stringify(counts);
+  wrap.dataset.my = my || '';
+  const btn = wrap.querySelector('.like-btn');
+  const meta = my ? rxMeta(my) : null;
+  btn.classList.toggle('reacted', !!meta);
+  btn.style.color = meta ? meta[2] : '';
+  btn.setAttribute('aria-pressed', String(!!meta));
+  btn.setAttribute('aria-label', meta
+    ? 'You reacted ' + meta[0] + '. Tap to remove, hold for more reactions'
+    : 'Like. Hold for more reactions');
+  btn.innerHTML = '<span class="like-emoji">' + (meta ? meta[1] : '👍') + '</span>' +
+    '<span class="like-label">' + (meta ? meta[0] : 'Like') + '</span>';
+  const host = wrap.closest('.post-main, .comment-main');
+  if (host) {
+    const comments = Number(wrap.dataset.comments || 0);
+    const html = rxSummaryHtml(counts, my, comments);
+    const old = host.querySelector(':scope > .react-summary');
+    if (old && html) old.outerHTML = html;
+    else if (old) old.remove();
+    else if (html) {
+      const actions = host.querySelector(':scope > .card-actions');
+      if (actions) actions.insertAdjacentHTML('beforebegin', html);
+    }
+  }
+}
+function wrapState(wrap) {
+  let counts = {};
+  try { counts = JSON.parse(wrap.dataset.counts || '{}'); } catch (e) { counts = {}; }
+  return { counts: normalizeCounts(counts), my: normalizeRx(wrap.dataset.my || null) };
+}
+async function setReaction(wrap, next) {
+  const kind = wrap.dataset.kind; const id = wrap.dataset.id;
+  const prev = wrapState(wrap);
+  if (prev.my === next) { closeRxPicker(); return; }
+  const optimistic = Object.assign({}, prev.counts);
+  if (prev.my) optimistic[prev.my] = Math.max(0, (optimistic[prev.my] || 0) - 1);
+  if (next) optimistic[next] = (optimistic[next] || 0) + 1;
+  paintReaction(wrap, optimistic, next);
+  closeRxPicker();
+  try {
+    const r = kind === 'post'
+      ? await api('/posts/' + id + '/react', { method: 'POST', body: { type: next } })
+      : await api('/comments/' + id + '/react', { method: 'POST', body: { type: next } });
+    const item = kind === 'post' ? r.post : r.comment;
+    paintReaction(wrap, item.reactions, item.myReaction);
+    const scoreEl = kind === 'post'
+      ? (wrap.closest('.post-card') || {}).querySelector && wrap.closest('.post-card').querySelector('.vote-score')
+      : (wrap.closest('.comment-main') || {}).querySelector && wrap.closest('.comment-main').querySelector('.comment-votes .vote-score');
+    if (scoreEl && item.score !== undefined) scoreEl.textContent = item.score;
+  } catch (e) {
+    paintReaction(wrap, prev.counts, prev.my);
+    toast(e.message || 'Reaction failed.', true);
+  }
+}
+
+/* Floating picker (singleton, position:fixed so cards never clip it). */
+let rxPicker = null; let rxWrap = null; let rxOpenTimer = null; let rxCloseTimer = null;
+let rxSuppressClickUntil = 0;
+function ensureRxPicker() {
+  if (rxPicker) return rxPicker;
+  rxPicker = document.createElement('div');
+  rxPicker.className = 'rx-picker';
+  rxPicker.setAttribute('role', 'menu');
+  rxPicker.setAttribute('aria-label', 'Choose a reaction');
+  rxPicker.innerHTML = REACTION_UI.map(([type, emoji], i) =>
+    '<button type="button" class="rx-pick" role="menuitem" data-type="' + type + '" aria-label="' + type + '"' +
+    ' style="animation-delay:' + (i * 28) + 'ms"><span class="rx-tip">' + type + '</span>' +
+    '<span class="rx-pick-emoji">' + emoji + '</span></button>').join('');
+  document.body.appendChild(rxPicker);
+  rxPicker.addEventListener('mouseenter', () => clearTimeout(rxCloseTimer));
+  rxPicker.addEventListener('mouseleave', () => scheduleRxClose(250));
+  rxPicker.addEventListener('click', (e) => {
+    const b = e.target.closest('.rx-pick');
+    if (!b || !rxWrap) return;
+    e.preventDefault(); e.stopPropagation();
+    rxSuppressClickUntil = Date.now() + 400;
+    setReaction(rxWrap, b.dataset.type);
   });
+  return rxPicker;
 }
+function openRxPicker(wrap) {
+  const picker = ensureRxPicker();
+  clearTimeout(rxCloseTimer); clearTimeout(rxOpenTimer);
+  rxWrap = wrap;
+  const btn = wrap.querySelector('.like-btn');
+  const my = wrapState(wrap).my;
+  picker.querySelectorAll('.rx-pick').forEach((b) => {
+    b.classList.toggle('current', b.dataset.type === my);
+    b.classList.remove('hot');
+  });
+  picker.classList.add('open');
+  btn.setAttribute('aria-expanded', 'true');
+  const r = btn.getBoundingClientRect();
+  const pw = picker.offsetWidth; const ph = picker.offsetHeight;
+  let left = r.left + r.width / 2 - pw / 2;
+  left = Math.max(8, Math.min(left, window.innerWidth - pw - 8));
+  let top = r.top - ph - 10;
+  if (top < 64) top = r.bottom + 10;
+  picker.style.left = left + 'px';
+  picker.style.top = top + 'px';
+}
+function closeRxPicker() {
+  clearTimeout(rxOpenTimer); clearTimeout(rxCloseTimer);
+  if (rxPicker) rxPicker.classList.remove('open');
+  if (rxWrap) {
+    const btn = rxWrap.querySelector('.like-btn');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
+  rxWrap = null;
+}
+function scheduleRxClose(ms) {
+  clearTimeout(rxCloseTimer);
+  rxCloseTimer = setTimeout(closeRxPicker, ms);
+}
+const rxFinePointer = () => window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+document.addEventListener('mouseover', (e) => {
+  const btn = e.target.closest && e.target.closest('.like-btn');
+  if (!btn || !rxFinePointer()) return;
+  const wrap = btn.closest('.react-wrap');
+  if (rxWrap === wrap) { clearTimeout(rxCloseTimer); return; }
+  clearTimeout(rxOpenTimer);
+  rxOpenTimer = setTimeout(() => openRxPicker(wrap), 400);
+});
+document.addEventListener('mouseout', (e) => {
+  const btn = e.target.closest && e.target.closest('.like-btn');
+  if (!btn) return;
+  clearTimeout(rxOpenTimer);
+  if (rxPicker && rxPicker.contains(e.relatedTarget)) return;
+  scheduleRxClose(250);
+});
+document.addEventListener('focusin', (e) => {
+  const btn = e.target.closest && e.target.closest('.like-btn');
+  if (btn && rxFinePointer()) openRxPicker(btn.closest('.react-wrap'));
+});
+document.addEventListener('focusout', (e) => {
+  if (rxPicker && rxPicker.contains(e.target) && !rxPicker.contains(e.relatedTarget)) scheduleRxClose(150);
+});
+/* Long-press (mobile): hold opens picker, slide to emoji, release picks. */
+let rxPress = null;
+document.addEventListener('pointerdown', (e) => {
+  const btn = e.target.closest && e.target.closest('.like-btn');
+  if (rxPicker && rxPicker.classList.contains('open') &&
+      !rxPicker.contains(e.target) && !btn) closeRxPicker();
+  if (!btn || e.pointerType === 'mouse') return;
+  const wrap = btn.closest('.react-wrap');
+  rxPress = { wrap, x: e.clientX, y: e.clientY, fired: false, hot: null,
+    timer: setTimeout(() => {
+      if (!rxPress) return;
+      rxPress.fired = true;
+      if (navigator.vibrate) navigator.vibrate(12);
+      openRxPicker(wrap);
+    }, 450) };
+});
+document.addEventListener('pointermove', (e) => {
+  if (!rxPress) return;
+  if (!rxPress.fired) {
+    if (Math.hypot(e.clientX - rxPress.x, e.clientY - rxPress.y) > 12) {
+      clearTimeout(rxPress.timer); rxPress = null;
+    }
+    return;
+  }
+  e.preventDefault();
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  const pick = el && el.closest ? el.closest('.rx-pick') : null;
+  rxPress.hot = pick ? pick.dataset.type : null;
+  if (rxPicker) rxPicker.querySelectorAll('.rx-pick').forEach((b) =>
+    b.classList.toggle('hot', b === pick));
+}, { passive: false });
+function endRxPress(e) {
+  if (!rxPress) return;
+  clearTimeout(rxPress.timer);
+  const press = rxPress; rxPress = null;
+  if (!press.fired) return;
+  rxSuppressClickUntil = Date.now() + 500;
+  if (press.hot) setReaction(press.wrap, press.hot);
+  /* No emoji under finger: leave picker open for a tap. */
+}
+document.addEventListener('pointerup', endRxPress);
+document.addEventListener('pointercancel', () => {
+  if (rxPress) { clearTimeout(rxPress.timer); rxPress = null; }
+});
+document.addEventListener('contextmenu', (e) => {
+  if (e.target.closest && e.target.closest('.like-btn, .rx-picker')) e.preventDefault();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeRxPicker();
+});
+window.addEventListener('scroll', () => { if (!rxPress || !rxPress.fired) closeRxPicker(); }, true);
+window.addEventListener('resize', closeRxPicker);
+window.addEventListener('hashchange', closeRxPicker);
+
 function voteCol(p) {
   return '<div class="vote-col">' +
     '<button class="vote-btn up' + (p.myVote === 1 ? ' active' : '') + '" data-act="vote-post" data-id="' + esc(p.publicId) + '" data-dir="1" aria-label="Upvote">▲</button>' +
@@ -172,6 +396,7 @@ function postCard(p, rank) {
   const status = p.status && p.status !== 'published'
     ? '<span class="pill">' + (p.status === 'pending' ? 'Pending review' : esc(p.status)) + '</span>' : '';
   const flair = flairName(p.mood);
+  const rb = reactionBlock(p, 'post', p.publicId, p.commentsCount);
   return '<article class="card post-card">' + voteCol(p) + '<div class="post-main">' +
     '<div class="meta">' + communityIcon(p.category) +
     '<a class="comm-link" href="#/s/' + esc(communityName(p.category)) + '">s/' + esc(communityName(p.category)) + '</a>' +
@@ -183,8 +408,8 @@ function postCard(p, rank) {
     (p.image ? '<img class="post-img" alt="Post image" loading="lazy" src="' + esc(p.image) + '">' : '') +
     (p.flagReason ? '<p class="small flag-note">' + esc(p.flagReason) + '</p>' : '') +
     (p.tags && p.tags.length ? '<div class="tags">' + p.tags.map((t) => '<a class="tagchip" href="#/search?q=' + encodeURIComponent(t) + '">#' + esc(t) + '</a>').join('') + '</div>' : '') +
-    reactionRow(p, 'post', p.publicId) +
-    '<div class="card-actions">' +
+    rb.summary +
+    '<div class="card-actions">' + rb.button +
     '<a class="link-btn" href="#/post/' + esc(p.publicId) + '">💬 ' + p.commentsCount + ' Comments</a>' +
     '<button class="link-btn" data-act="share" data-id="' + esc(p.publicId) + '">↗ Share</button>' +
     '<button class="link-btn" data-act="save" data-id="' + esc(p.publicId) + '">' + (p.saved ? '🔖 Saved' : '🔖 Save') + '</button>' +
@@ -396,10 +621,11 @@ function compressImage(file) {
 }
 
 function commentHtml(c, postId) {
+  const rb = reactionBlock(c, 'comment', c.id, 0);
   return '<div class="comment"><span class="avatar">' + esc((c.alias || 'A').charAt(0)) + '</span><div class="comment-main">' +
     '<div class="meta"><b>u/' + esc(c.alias) + '</b><span>· ' + timeAgo(c.createdAt) + '</span></div>' +
-    '<p class="body-text comment-body">' + esc(c.body) + '</p>' +
-    '<div class="card-actions comment-actions">' +
+    '<p class="body-text comment-body">' + esc(c.body) + '</p>' + rb.summary +
+    '<div class="card-actions comment-actions">' + rb.button +
     '<span class="comment-votes">' +
     '<button class="vote-btn up' + (c.myVote === 1 ? ' active' : '') + '" data-act="vote-comment" data-id="' + esc(c.id) + '" data-dir="1" aria-label="Upvote comment">▲</button>' +
     '<span class="vote-score' + (c.myVote === 1 ? ' up' : c.myVote === -1 ? ' down' : '') + '">' + (c.score || 0) + '</span>' +
@@ -407,7 +633,7 @@ function commentHtml(c, postId) {
     '<button class="link-btn" data-act="reply-toggle" data-id="' + esc(c.id) + '">↩ Reply</button>' +
     (c.isMine ? '<button class="link-btn" data-act="delete-comment" data-id="' + esc(c.id) + '">🗑 Delete</button>'
       : '<button class="link-btn" data-act="report-comment" data-id="' + esc(c.id) + '">🚩 Report</button><button class="link-btn" data-act="block-comment" data-id="' + esc(c.id) + '">⛔ Block</button>') +
-    '</div>' + reactionRow(c, 'comment', c.id) +
+    '</div>' +
     '<form class="reply-form" data-parent="' + esc(c.id) + '" hidden>' +
     '<textarea maxlength="2000" placeholder="Add your reply…" required class="reply-box"></textarea>' +
     '<p><button class="btn btn-primary btn-sm" type="submit">Comment</button></p></form></div></div>' +
@@ -674,20 +900,11 @@ document.addEventListener('click', async (e) => {
       const next = current && Number(current.dataset.dir) === dir ? 0 : dir;
       const r = await api('/comments/' + el.dataset.id + '/vote', { method: 'POST', body: { dir: next } });
       paintVote(wrap, r.score, r.myVote);
-    } else if (act === 'react-post') {
-      const row = el.closest('.reactions');
-      const next = el.classList.contains('active') ? null : el.dataset.type;
-      const r = await api('/posts/' + el.dataset.id + '/react', { method: 'POST', body: { type: next } });
-      paintReactions(row, r.post.reactions, r.post.myReaction);
-      const scoreEl = el.closest('.post-card').querySelector('.vote-score');
-      if (scoreEl) scoreEl.textContent = r.post.score;
-    } else if (act === 'react-comment') {
-      const row = el.closest('.reactions');
-      const next = el.classList.contains('active') ? null : el.dataset.type;
-      const r = await api('/comments/' + el.dataset.id + '/react', { method: 'POST', body: { type: next } });
-      paintReactions(row, r.comment.reactions, r.comment.myReaction);
-      const scoreEl = el.closest('.comment-main').querySelector('.comment-votes .vote-score');
-      if (scoreEl) scoreEl.textContent = r.comment.score;
+    } else if (act === 'like-post' || act === 'like-comment') {
+      if (Date.now() < rxSuppressClickUntil) return;
+      const wrap = el.closest('.react-wrap');
+      const my = wrapState(wrap).my;
+      await setReaction(wrap, my ? null : 'Like');
     } else if (act === 'save') {
       const r = await api('/posts/' + el.dataset.id + '/save', { method: 'POST', body: {} });
       el.textContent = r.saved ? '🔖 Saved' : '🔖 Save';
